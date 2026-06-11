@@ -1,0 +1,133 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../data/models/auth_session.dart';
+import '../../../data/repositories/auth_repository.dart';
+
+final authControllerProvider =
+    AsyncNotifierProvider<AuthController, AuthSession?>(AuthController.new);
+
+class AuthController extends AsyncNotifier<AuthSession?> {
+  late final AuthRepository _authRepository;
+
+  @override
+  Future<AuthSession?> build() async {
+    _authRepository = ref.read(authRepositoryProvider);
+    return _authRepository.restoreSession();
+  }
+
+  Future<void> login({
+    required String email,
+    required String password,
+    bool remember = true,
+  }) async {
+    state = const AsyncLoading();
+
+    state = await AsyncValue.guard(() async {
+      return _authRepository.login(
+        email: email,
+        password: password,
+        remember: remember,
+      );
+    });
+  }
+
+  Future<void> googleLogin({
+    required String idToken,
+  }) async {
+    state = const AsyncLoading();
+
+    state = await AsyncValue.guard(() async {
+      return _authRepository.googleLogin(
+        idToken: idToken,
+      );
+    });
+  }
+
+  Future<void> register({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    state = const AsyncLoading();
+
+    state = await AsyncValue.guard(() async {
+      await _authRepository.register(
+        name: name,
+        email: email,
+        password: password,
+      );
+
+      return null;
+    });
+  }
+
+  Future<void> forgotPassword({
+    required String email,
+  }) async {
+    final currentSession = state.valueOrNull;
+
+    state = const AsyncLoading();
+
+    state = await AsyncValue.guard(() async {
+      await _authRepository.forgotPassword(email: email);
+      return currentSession;
+    });
+  }
+
+  Future<void> resetPassword({
+    required String email,
+    required String token,
+    required String password,
+    required String passwordConfirmation,
+  }) async {
+    final currentSession = state.valueOrNull;
+
+    state = const AsyncLoading();
+
+    state = await AsyncValue.guard(() async {
+      await _authRepository.resetPassword(
+        email: email,
+        token: token,
+        password: password,
+        passwordConfirmation: passwordConfirmation,
+      );
+
+      return currentSession;
+    });
+  }
+
+  Future<void> logout() async {
+    state = const AsyncLoading();
+
+    state = await AsyncValue.guard(() async {
+      await _authRepository.logout();
+      return null;
+    });
+  }
+
+  Future<void> clearSession() async {
+    await _authRepository.clearSession();
+    state = const AsyncData(null);
+  }
+
+  Future<void> setRole(String role) async {
+    final currentSession = state.valueOrNull;
+
+    if (currentSession == null) {
+      state = AsyncError(
+        Exception('Session tidak ditemukan. Silakan login ulang.'),
+        StackTrace.current,
+      );
+      return;
+    }
+
+    state = const AsyncLoading();
+
+    state = await AsyncValue.guard(() async {
+      return _authRepository.setRole(
+        role: role,
+        currentSession: currentSession,
+      );
+    });
+  }
+}

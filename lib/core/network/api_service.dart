@@ -1,0 +1,183 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../constants/api_constants.dart';
+import '../storage/secure_storage_service.dart';
+import 'app_exception.dart';
+
+final apiServiceProvider = Provider<ApiService>((ref) {
+  return ApiService(
+    storage: ref.read(secureStorageServiceProvider),
+  );
+});
+
+class ApiService {
+  final SecureStorageService storage;
+  late final Dio _dio;
+
+  ApiService({required this.storage}) {
+    _dio = Dio(
+      BaseOptions(
+        baseUrl: ApiConstants.baseUrl,
+        connectTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 30),
+        sendTimeout: const Duration(seconds: 30),
+        headers: const {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+      ),
+    );
+
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) async {
+          final token = await storage.readToken();
+          if (token != null && token.isNotEmpty) {
+            options.headers['Authorization'] = 'Bearer $token';
+          }
+
+          debugPrint('API ${options.method} => ${options.uri}');
+          debugPrint('API BODY => ${options.data}');
+
+          handler.next(options);
+        },
+        onError: (error, handler) async {
+          if (error.response?.statusCode == 401) {
+            // Token invalid/expired. Session lokal dibersihkan agar user login ulang.
+            await storage.clear();
+          }
+          handler.next(error);
+        },
+      ),
+    );
+  }
+
+  Future<Response<dynamic>> get(
+    String path, {
+    Map<String, dynamic>? params,
+  }) async {
+    try {
+      return await _dio.get(path, queryParameters: params);
+    } on DioException catch (e) {
+      throw _handleDioError(e);
+    }
+  }
+
+  Future<Response<dynamic>> post(
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    try {
+      return await _dio.post(path, data: body);
+    } on DioException catch (e) {
+      throw _handleDioError(e);
+    }
+  }
+
+  Future<Response<dynamic>> put(
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    try {
+      return await _dio.put(path, data: body);
+    } on DioException catch (e) {
+      throw _handleDioError(e);
+    }
+  }
+
+  Future<Response<dynamic>> patch(
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    try {
+      return await _dio.patch(path, data: body);
+    } on DioException catch (e) {
+      throw _handleDioError(e);
+    }
+  }
+
+  Future<Response<dynamic>> delete(String path) async {
+    try {
+      return await _dio.delete(path);
+    } on DioException catch (e) {
+      throw _handleDioError(e);
+    }
+  }
+
+  Future<Response<dynamic>> postMultipart(
+    String path, {
+    required String filePath,
+    required String fileField,
+    Map<String, dynamic>? fields,
+  }) async {
+    try {
+      final formData = FormData.fromMap({
+        ...?fields,
+        fileField: await MultipartFile.fromFile(filePath),
+      });
+
+      return await _dio.post(
+        path,
+        data: formData,
+        options: Options(contentType: 'multipart/form-data'),
+      );
+    } on DioException catch (e) {
+      throw _handleDioError(e);
+    }
+  }
+
+  AppException _handleDioError(DioException e) {
+    final data = e.response?.data;
+    final statusCode = e.response?.statusCode;
+    final uri = e.requestOptions.uri.toString();
+
+    String message = 'Terjadi kesalahan.';
+    dynamic errors;
+
+    if (data is Map) {
+      final mapData = Map<String, dynamic>.from(data);
+
+      message = mapData['message']?.toString() ??
+          mapData['error']?.toString() ??
+          message;
+
+      errors = mapData['errors'];
+    } else if (data is String && data.isNotEmpty) {
+      final lowerData = data.toLowerCase();
+
+      if (statusCode == 404 && lowerData.contains('<html')) {
+        message =
+            'Endpoint tidak ditemukan. URL yang dipanggil: $uri. Pastikan API_BASE_URL berisi /api dan backend yang dijalankan adalah backend terbaru.';
+      } else {
+        message = data;
+      }
+    } else if (e.message != null && e.message!.isNotEmpty) {
+      message = e.message!;
+    }
+
+    debugPrint('API ERROR STATUS => $statusCode');
+    debugPrint('API ERROR URL => $uri');
+    debugPrint('API ERROR DATA => $data');
+    debugPrint('API ERROR MESSAGE => $message');
+
+    switch (statusCode) {
+      case 401:
+        return AppException.unauthorized(message);
+      case 403:
+        return AppException.forbidden(message);
+      case 404:
+        return AppException.unknown(message, statusCode: 404);
+      case 422:
+        return AppException.validation(message, errors: errors);
+      case 500:
+        return AppException.server(message);
+      default:
+        return AppException.unknown(
+          message,
+          statusCode: statusCode,
+        );
+    }
+  }
+}
