@@ -15,9 +15,25 @@ class UemkasolveApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       title: 'UEMKASolve',
       routerConfig: router,
+      builder: (context, child) {
+        final mediaQuery = MediaQuery.of(context);
+        final systemScale = mediaQuery.textScaler.scale(1);
+
+        // Font sedikit diperbesar, tetapi tetap dikunci agar layout tidak jebol
+        // pada emulator/device dengan text size terlalu besar.
+        final safeScale = systemScale.clamp(1.03, 1.10).toDouble();
+
+        return MediaQuery(
+          data: mediaQuery.copyWith(
+            textScaler: TextScaler.linear(safeScale),
+          ),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       theme: ThemeData(
         useMaterial3: true,
         scaffoldBackgroundColor: Colors.white,
+        visualDensity: VisualDensity.adaptivePlatformDensity,
         colorScheme: ColorScheme.fromSeed(
           seedColor: AppColors.blue,
           primary: AppColors.blue,
@@ -28,6 +44,21 @@ class UemkasolveApp extends ConsumerWidget {
           backgroundColor: Colors.white,
           foregroundColor: AppColors.darkText,
           elevation: 0,
+          titleTextStyle: TextStyle(
+            color: AppColors.darkText,
+            fontSize: 19,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          isDense: false,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 15,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
         ),
       ),
     );

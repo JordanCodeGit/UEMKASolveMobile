@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../constants/app_colors.dart';
+import '../utils/responsive.dart';
 
 class CustomTextField extends StatelessWidget {
   final String hint;
@@ -25,17 +26,22 @@ class CustomTextField extends StatelessWidget {
       obscureText: obscureText,
       keyboardType: keyboardType,
       maxLines: obscureText ? 1 : maxLines,
+      style: TextStyle(
+        color: AppColors.darkText,
+        fontSize: context.font(14),
+        fontWeight: FontWeight.w600,
+      ),
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: const TextStyle(
+        hintStyle: TextStyle(
           color: AppColors.softText,
-          fontSize: 13,
+          fontSize: context.font(14),
         ),
         filled: true,
         fillColor: AppColors.inputBg,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 18,
-          vertical: 14,
+          vertical: 16,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(24),

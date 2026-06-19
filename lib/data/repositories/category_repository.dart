@@ -47,7 +47,7 @@ class CategoryRepository {
     required String tipe,
     String? ikon,
   }) async {
-    final response = await _api.put(
+    final response = await _api.post(
       ApiConstants.categoryById(id),
       body: {
         'nama_kategori': namaKategori,

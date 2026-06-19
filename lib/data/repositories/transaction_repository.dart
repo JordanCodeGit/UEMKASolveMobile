@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/api_constants.dart';
@@ -20,6 +22,7 @@ class TransactionRepository {
     String? tipe,
     int? categoryId,
     String? status,
+    bool includePending = false,
     int page = 1,
     int perPage = 10,
   }) async {
@@ -28,12 +31,13 @@ class TransactionRepository {
       params: {
         'page': page,
         'per_page': perPage,
+        if (includePending) 'include_pending': 'true',
         if (search != null && search.isNotEmpty) 'search': search,
         if (startDate != null) 'start_date': startDate,
         if (endDate != null) 'end_date': endDate,
         if (tipe != null) 'tipe': tipe,
         if (categoryId != null) 'category_id': categoryId,
-        if (status != null) 'status': status,
+        if (status != null) 'status': status else if (!includePending) 'status': 'verified',
       },
     );
 
@@ -51,6 +55,7 @@ class TransactionRepository {
     String? tipe,
     int? categoryId,
     String? status,
+    bool includePending = false,
     int page = 1,
     int perPage = 10,
   }) async {
@@ -59,12 +64,13 @@ class TransactionRepository {
       params: {
         'page': page,
         'per_page': perPage,
+        if (includePending) 'include_pending': 'true',
         if (search != null && search.isNotEmpty) 'search': search,
         if (startDate != null) 'start_date': startDate,
         if (endDate != null) 'end_date': endDate,
         if (tipe != null) 'tipe': tipe,
         if (categoryId != null) 'category_id': categoryId,
-        if (status != null) 'status': status,
+        if (status != null) 'status': status else if (!includePending) 'status': 'verified',
       },
     );
 
@@ -88,6 +94,7 @@ class TransactionRepository {
     required double jumlah,
     required String tanggalTransaksi,
     String? catatan,
+    String? receiptPath,
   }) async {
     final response = await _api.post(
       ApiConstants.transactions,
@@ -96,6 +103,7 @@ class TransactionRepository {
         'jumlah': jumlah,
         'tanggal_transaksi': tanggalTransaksi,
         if (catatan != null && catatan.isNotEmpty) 'catatan': catatan,
+        if (receiptPath != null && receiptPath.isNotEmpty) 'receipt_path': receiptPath,
       },
     );
 
@@ -108,6 +116,7 @@ class TransactionRepository {
     required double jumlah,
     required String tanggalTransaksi,
     String? catatan,
+    String? receiptPath,
   }) async {
     final response = await _api.put(
       ApiConstants.transactionById(id),
@@ -116,13 +125,46 @@ class TransactionRepository {
         'jumlah': jumlah,
         'tanggal_transaksi': tanggalTransaksi,
         if (catatan != null && catatan.isNotEmpty) 'catatan': catatan,
+        if (receiptPath != null && receiptPath.isNotEmpty) 'receipt_path': receiptPath,
       },
     );
 
     return TransactionModel.fromJson(Map<String, dynamic>.from(response.data));
   }
 
+  Future<TransactionModel> updateStatus(
+    int id, {
+    required String status,
+    String? auditNote,
+  }) async {
+    final response = await _api.patch(
+      ApiConstants.transactionStatus(id),
+      body: {
+        'status': status,
+        if (auditNote != null && auditNote.trim().isNotEmpty)
+          'audit_note': auditNote.trim(),
+      },
+    );
+
+    return TransactionModel.fromJson(Map<String, dynamic>.from(response.data));
+  }
+
+
+  Future<Uint8List> getReceiptBytes(int id) async {
+    final bytes = await _api.getBytes(ApiConstants.transactionReceipt(id));
+    if (bytes.isEmpty) {
+      throw Exception('Struk transaksi tidak ditemukan atau file kosong.');
+    }
+    return bytes;
+  }
+
   Future<void> delete(int id) async {
     await _api.delete(ApiConstants.transactionById(id));
+  }
+
+  Future<void> deleteMany(Iterable<int> ids) async {
+    for (final id in ids) {
+      await delete(id);
+    }
   }
 }

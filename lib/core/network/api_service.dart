@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,7 +26,6 @@ class ApiService {
         sendTimeout: const Duration(seconds: 30),
         headers: const {
           'Accept': 'application/json',
-          'Content-Type': 'application/json',
         },
       ),
     );
@@ -34,8 +34,18 @@ class ApiService {
       InterceptorsWrapper(
         onRequest: (options, handler) async {
           final token = await storage.readToken();
+
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
+          }
+
+          if (options.data is FormData) {
+            options.headers.remove('Content-Type');
+            options.headers.remove(Headers.contentTypeHeader);
+            options.contentType = 'multipart/form-data';
+          } else {
+            options.headers['Content-Type'] = 'application/json';
+            options.contentType = Headers.jsonContentType;
           }
 
           debugPrint('API ${options.method} => ${options.uri}');
@@ -45,9 +55,9 @@ class ApiService {
         },
         onError: (error, handler) async {
           if (error.response?.statusCode == 401) {
-            // Token invalid/expired. Session lokal dibersihkan agar user login ulang.
             await storage.clear();
           }
+
           handler.next(error);
         },
       ),
@@ -59,7 +69,29 @@ class ApiService {
     Map<String, dynamic>? params,
   }) async {
     try {
-      return await _dio.get(path, queryParameters: params);
+      return await _dio.get(
+        path,
+        queryParameters: params,
+      );
+    } on DioException catch (e) {
+      throw _handleDioError(e);
+    }
+  }
+
+  Future<Uint8List> getBytes(
+    String path, {
+    Map<String, dynamic>? params,
+  }) async {
+    try {
+      final response = await _dio.get<List<int>>(
+        path,
+        queryParameters: params,
+        options: Options(responseType: ResponseType.bytes),
+      );
+
+      final data = response.data;
+      if (data == null) return Uint8List(0);
+      return Uint8List.fromList(data);
     } on DioException catch (e) {
       throw _handleDioError(e);
     }
@@ -67,10 +99,15 @@ class ApiService {
 
   Future<Response<dynamic>> post(
     String path, {
-    Map<String, dynamic>? body,
+    Object? body,
+    Map<String, dynamic>? params,
   }) async {
     try {
-      return await _dio.post(path, data: body);
+      return await _dio.post(
+        path,
+        data: body,
+        queryParameters: params,
+      );
     } on DioException catch (e) {
       throw _handleDioError(e);
     }
@@ -78,10 +115,15 @@ class ApiService {
 
   Future<Response<dynamic>> put(
     String path, {
-    Map<String, dynamic>? body,
+    Object? body,
+    Map<String, dynamic>? params,
   }) async {
     try {
-      return await _dio.put(path, data: body);
+      return await _dio.put(
+        path,
+        data: body,
+        queryParameters: params,
+      );
     } on DioException catch (e) {
       throw _handleDioError(e);
     }
@@ -89,18 +131,52 @@ class ApiService {
 
   Future<Response<dynamic>> patch(
     String path, {
-    Map<String, dynamic>? body,
+    Object? body,
+    Map<String, dynamic>? params,
   }) async {
     try {
-      return await _dio.patch(path, data: body);
+      return await _dio.patch(
+        path,
+        data: body,
+        queryParameters: params,
+      );
     } on DioException catch (e) {
       throw _handleDioError(e);
     }
   }
 
-  Future<Response<dynamic>> delete(String path) async {
+  Future<Response<dynamic>> delete(
+    String path, {
+    Object? body,
+    Map<String, dynamic>? params,
+  }) async {
     try {
-      return await _dio.delete(path);
+      return await _dio.delete(
+        path,
+        data: body,
+        queryParameters: params,
+      );
+    } on DioException catch (e) {
+      throw _handleDioError(e);
+    }
+  }
+
+
+  Future<Response<dynamic>> download(
+    String path, {
+    required String savePath,
+    Map<String, dynamic>? params,
+  }) async {
+    try {
+      return await _dio.download(
+        path,
+        savePath,
+        queryParameters: params,
+        options: Options(
+          responseType: ResponseType.bytes,
+          followRedirects: true,
+        ),
+      );
     } on DioException catch (e) {
       throw _handleDioError(e);
     }
@@ -121,7 +197,6 @@ class ApiService {
       return await _dio.post(
         path,
         data: formData,
-        options: Options(contentType: 'multipart/form-data'),
       );
     } on DioException catch (e) {
       throw _handleDioError(e);

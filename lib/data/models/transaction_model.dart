@@ -8,6 +8,8 @@ class TransactionModel {
   final String? catatan;
   final DateTime tanggalTransaksi;
   final String status; // pending | verified | flagged
+  final String? receiptPath;
+  final String? auditNote;
   final CategoryModel? category;
 
   const TransactionModel({
@@ -18,6 +20,8 @@ class TransactionModel {
     this.catatan,
     required this.tanggalTransaksi,
     this.status = 'pending',
+    this.receiptPath,
+    this.auditNote,
     this.category,
   });
 
@@ -26,13 +30,18 @@ class TransactionModel {
 
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
     return TransactionModel(
-      id: json['id'],
-      businessId: json['business_id'],
-      categoryId: json['category_id'],
-      jumlah: double.parse(json['jumlah'].toString()),
-      catatan: json['catatan'],
-      tanggalTransaksi: DateTime.parse(json['tanggal_transaksi'].toString()),
-      status: json['status'] ?? 'pending',
+      id: int.tryParse(json['id']?.toString() ?? '') ?? 0,
+      businessId: int.tryParse(json['business_id']?.toString() ?? '') ?? 0,
+      categoryId: int.tryParse(json['category_id']?.toString() ?? '') ?? 0,
+      jumlah: double.tryParse(json['jumlah']?.toString() ?? '') ?? 0,
+      catatan: json['catatan']?.toString(),
+      tanggalTransaksi: DateTime.tryParse(
+            json['tanggal_transaksi']?.toString() ?? '',
+          ) ??
+          DateTime.now(),
+      status: json['status']?.toString() ?? 'pending',
+      receiptPath: json['receipt_path']?.toString() ?? json['receipt_url']?.toString(),
+      auditNote: json['audit_note']?.toString(),
       category: json['category'] != null
           ? CategoryModel.fromJson(Map<String, dynamic>.from(json['category']))
           : null,

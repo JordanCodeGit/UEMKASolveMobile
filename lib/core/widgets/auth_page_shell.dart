@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../constants/app_colors.dart';
+import '../utils/responsive.dart';
 
 class AuthPageShell extends StatelessWidget {
   final String title;
@@ -14,11 +15,16 @@ class AuthPageShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final viewInsets = MediaQuery.viewInsetsOf(context);
+    final topSpace = context.isSmallPhone ? 44.0 : 86.0;
+    final logoSize = context.isSmallPhone ? 92.0 : 112.0;
+    final horizontalPadding = context.screenWidth < 360 ? 24.0 : 36.0;
+
     return Scaffold(
       backgroundColor: Colors.white,
+      resizeToAvoidBottomInset: true,
       body: Stack(
         children: [
-          /// Background JPEG dari Figma
           Positioned.fill(
             child: Image.asset(
               'assets/images/auth_bg.jpg',
@@ -26,57 +32,75 @@ class AuthPageShell extends StatelessWidget {
               alignment: Alignment.topCenter,
             ),
           ),
-
           SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 36),
-              child: Column(
-                children: [
-                  const SizedBox(height: 96),
-
-                  Container(
-                    width: 112,
-                    height: 112,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    0,
+                    horizontalPadding,
+                    24 + viewInsets.bottom,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Image.asset(
-                        'assets/images/logo.png',
-                        fit: BoxFit.contain,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 430),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(height: topSpace),
+                            Container(
+                              width: logoSize,
+                              height: logoSize,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Padding(
+                                padding: EdgeInsets.all(
+                                  context.isSmallPhone ? 13 : 16,
+                                ),
+                                child: Image.asset(
+                                  'assets/images/logo.png',
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              'Uemkas',
+                              style: TextStyle(
+                                fontSize: context.font(27),
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.darkText,
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            Text(
+                              title,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: context.font(19),
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.darkText,
+                              ),
+                            ),
+                            SizedBox(height: context.isSmallPhone ? 20 : 26),
+                            ...children,
+                            const SizedBox(height: 24),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-
-                  const SizedBox(height: 14),
-
-                  const Text(
-                    'Uemkas',
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.darkText,
-                    ),
-                  ),
-
-                  const SizedBox(height: 18),
-
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.darkText,
-                    ),
-                  ),
-
-                  const SizedBox(height: 26),
-
-                  ...children,
-                ],
-              ),
+                );
+              },
             ),
           ),
         ],

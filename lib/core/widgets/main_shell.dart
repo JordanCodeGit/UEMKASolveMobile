@@ -4,12 +4,16 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '/core/constants/app_colors.dart';
+import '/core/utils/responsive.dart';
+import '/core/widgets/app_popup.dart';
 import '/features/auth/controllers/auth_controller.dart';
 import '/features/cashbook/cashbook_screen.dart';
 import '/features/category/category_screen.dart';
 import '/features/dashboard/dashboard_screen.dart';
+import '/features/members/members_screen.dart';
 import '/features/settings/settings_screen.dart';
 
 class MainShell extends ConsumerStatefulWidget {
@@ -26,6 +30,8 @@ class MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<MainShell> {
   late int _currentIndex;
+  bool _isCreateMenuOpen = false;
+  final _scanImagePicker = ImagePicker();
 
   @override
   void initState() {
@@ -40,6 +46,7 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (oldWidget.initialIndex != widget.initialIndex) {
       setState(() {
         _currentIndex = widget.initialIndex;
+        _isCreateMenuOpen = false;
       });
     }
   }
@@ -47,12 +54,33 @@ class _MainShellState extends ConsumerState<MainShell> {
   bool _isOwnerRole(String? role) {
     final normalizedRole = role?.toLowerCase().trim();
 
+    // Logic terbaru: setelah verifikasi, user baru otomatis menjadi owner.
+    // Jika session lama belum punya role, tetap tampilkan layout owner agar tidak masuk halaman pemilihan role.
+    if (normalizedRole == null || normalizedRole.isEmpty) return true;
+
     return normalizedRole == 'owner' ||
         normalizedRole == 'admin' ||
         normalizedRole == 'pemilik';
   }
 
+  void _closeCreateMenu() {
+    if (!_isCreateMenuOpen) return;
+    setState(() => _isCreateMenuOpen = false);
+  }
+
+  void _toggleCreateMenu() {
+    setState(() => _isCreateMenuOpen = !_isCreateMenuOpen);
+  }
+
   void _goToDashboard() {
+    _closeCreateMenu();
+
+    final role = ref.read(authControllerProvider).valueOrNull?.user.role;
+    if (_isSekretarisRole(role)) {
+      _goToCashbook();
+      return;
+    }
+
     if (_currentIndex == 0) return;
 
     setState(() => _currentIndex = 0);
@@ -60,27 +88,87 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 
   void _goToCashbook() {
-    if (_currentIndex == 1) return;
+    _closeCreateMenu();
 
-    setState(() => _currentIndex = 1);
+    final role = ref.read(authControllerProvider).valueOrNull?.user.role;
+    final targetIndex = _isSekretarisRole(role) ? 0 : 1;
+    if (_currentIndex == targetIndex) return;
+
+    setState(() => _currentIndex = targetIndex);
     context.go('/cashbook');
   }
 
-  void _goToCreateTransaction() {
-    context.push('/transactions/create');
+  Future<void> _openManualTransaction() async {
+    _closeCreateMenu();
+    await context.push('/transactions/create');
   }
 
-  void _goToCategory() {
-    if (_currentIndex == 2) return;
+  Future<void> _openScanReceipt() async {
+    _closeCreateMenu();
 
-    setState(() => _currentIndex = 2);
-    context.go('/category');
+    try {
+      final pickedFile = await _scanImagePicker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 88,
+        maxWidth: 1600,
+      );
+
+      if (pickedFile == null || !mounted) return;
+
+      await context.push(
+        '/transactions/create',
+        extra: pickedFile.path,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      await AppPopup.error(
+        context,
+        title: 'Scan Struk Gagal',
+        message: _cleanPopupError(error),
+      );
+    }
+  }
+
+  String _cleanPopupError(Object? error) {
+    return (error?.toString() ?? 'Terjadi kesalahan saat membuka kamera.')
+        .replaceAll('Exception:', '')
+        .replaceAll('AppException:', '')
+        .trim();
+  }
+
+  bool _isSekretarisRole(String? role) {
+    final normalizedRole = role?.toLowerCase().trim();
+    return normalizedRole == 'sekretaris';
+  }
+
+  void _goToThirdMenu() {
+    _closeCreateMenu();
+
+    final role = ref.read(authControllerProvider).valueOrNull?.user.role;
+    final isSekretaris = _isSekretarisRole(role);
+    final targetIndex = isSekretaris ? 1 : 2;
+    if (_currentIndex == targetIndex) return;
+
+    setState(() => _currentIndex = targetIndex);
+
+    if (isSekretaris) {
+      context.go('/category');
+    } else {
+      context.go('/members');
+    }
   }
 
   void _goToSettings() {
-    if (_currentIndex == 3) return;
+    _closeCreateMenu();
 
-    setState(() => _currentIndex = 3);
+    final role = ref.read(authControllerProvider).valueOrNull?.user.role;
+    final targetIndex = _isSekretarisRole(role)
+        ? 2
+        : (!_isOwnerRole(role) ? 2 : 3);
+
+    if (_currentIndex == targetIndex) return;
+
+    setState(() => _currentIndex = targetIndex);
     context.go('/settings');
   }
 
@@ -89,49 +177,86 @@ class _MainShellState extends ConsumerState<MainShell> {
     final session = ref.watch(authControllerProvider).valueOrNull;
     final role = session?.user.role;
     final isOwner = _isOwnerRole(role);
-
+    final isSekretaris = _isSekretarisRole(role);
     final pages = isOwner
         ? const [
             DashboardScreen(),
             CashbookScreen(),
-            CategoryScreen(),
+            MembersScreen(),
             SettingsScreen(),
           ]
-        : const [
-            DashboardScreen(),
-            CashbookScreen(),
-          ];
+        : isSekretaris
+            ? const [
+                CashbookScreen(),
+                CategoryScreen(),
+                SettingsScreen(),
+              ]
+            : const [
+                DashboardScreen(),
+                CashbookScreen(),
+                SettingsScreen(),
+              ];
 
     final safeIndex = min(_currentIndex, pages.length - 1);
+    final isBendahara = !isOwner && !isSekretaris;
+    final showBendaharaCreateButton = isBendahara && safeIndex == 0;
 
     return Scaffold(
       extendBody: true,
-      body: _AnimatedFadePageSwitcher(
-        index: safeIndex,
-        child: pages[safeIndex],
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: _AnimatedFadePageSwitcher(
+              index: safeIndex,
+              child: pages[safeIndex],
+            ),
+          ),
+          if (showBendaharaCreateButton)
+            Positioned(
+              right: context.isCompactWidth ? 96 : 112,
+              bottom: context.isSmallPhone ? 80 : 92,
+              width: context.isCompactWidth ? 178 : 190,
+              child: _CreateTransactionMenu(
+                isVisible: _isCreateMenuOpen,
+                onManualTap: _openManualTransaction,
+                onOcrTap: _openScanReceipt,
+              ),
+            ),
+        ],
       ),
       bottomNavigationBar: Padding(
         padding: EdgeInsets.fromLTRB(
-          isOwner ? 10 : 48,
+          context.isCompactWidth ? 8 : 10,
           0,
-          isOwner ? 10 : 48,
-          18,
+          context.isCompactWidth ? 8 : 10,
+          context.isSmallPhone ? 12 : 18,
         ),
-        child: isOwner
-            ? _OwnerBottomBar(
+        child: isBendahara
+            ? _BendaharaBottomBar(
                 activeIndex: safeIndex,
+                isCreateMenuOpen: _isCreateMenuOpen,
+                showCreateButton: showBendaharaCreateButton,
                 onHomeTap: _goToDashboard,
                 onCashbookTap: _goToCashbook,
-                onPlusTap: _goToCreateTransaction,
-                onCategoryTap: _goToCategory,
+                onPlusTap: _toggleCreateMenu,
                 onProfileTap: _goToSettings,
               )
-            : _BendaharaBottomBar(
-                activeIndex: safeIndex,
-                onHomeTap: _goToDashboard,
-                onPlusTap: _goToCreateTransaction,
-                onCashbookTap: _goToCashbook,
-              ),
+            : isSekretaris
+                ? _SekretarisBottomBar(
+                    activeIndex: safeIndex,
+                    onCashbookTap: _goToCashbook,
+                    onCategoryTap: _goToThirdMenu,
+                    onProfileTap: _goToSettings,
+                  )
+                : _OwnerBottomBar(
+                    activeIndex: safeIndex,
+                    thirdIcon: Icons.groups_2_outlined,
+                    thirdActiveIcon: Icons.groups_2_rounded,
+                    onHomeTap: _goToDashboard,
+                    onCashbookTap: _goToCashbook,
+                    onThirdTap: _goToThirdMenu,
+                    onProfileTap: _goToSettings,
+                  ),
       ),
     );
   }
@@ -167,29 +292,251 @@ class _AnimatedFadePageSwitcher extends StatelessWidget {
   }
 }
 
+class _CreateTransactionMenu extends StatelessWidget {
+  final bool isVisible;
+  final VoidCallback onManualTap;
+  final VoidCallback onOcrTap;
+
+  const _CreateTransactionMenu({
+    required this.isVisible,
+    required this.onManualTap,
+    required this.onOcrTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: !isVisible,
+      child: AnimatedSlide(
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutBack,
+        offset: isVisible ? Offset.zero : const Offset(0.16, 0),
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          opacity: isVisible ? 1 : 0,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(26),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.92),
+                  borderRadius: BorderRadius.circular(26),
+                  border: Border.all(
+                    color: AppColors.blue.withOpacity(0.36),
+                    width: 1.4,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.blue.withOpacity(0.18),
+                      blurRadius: 22,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _CreateMenuButton(
+                      icon: Icons.format_list_bulleted_rounded,
+                      label: 'Input Manual',
+                      isPrimary: true,
+                      onTap: onManualTap,
+                    ),
+                    const SizedBox(height: 6),
+                    _CreateMenuButton(
+                      icon: Icons.photo_camera_rounded,
+                      label: 'Scan Struk',
+                      isPrimary: false,
+                      onTap: onOcrTap,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CreateMenuButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool isPrimary;
+  final VoidCallback onTap;
+
+  const _CreateMenuButton({
+    required this.icon,
+    required this.label,
+    required this.isPrimary,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final gradient = isPrimary ? AppColors.primaryGradient : null;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Ink(
+          height: context.isSmallPhone ? 42 : 46,
+          decoration: BoxDecoration(
+            gradient: gradient,
+            color: isPrimary ? null : const Color(0xFFEAF3FF),
+            borderRadius: BorderRadius.circular(20),
+            border: isPrimary
+                ? null
+                : Border.all(
+                    color: AppColors.blue.withOpacity(0.38),
+                    width: 1.2,
+                  ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                color: isPrimary ? Colors.white : AppColors.blue,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isPrimary ? Colors.white : AppColors.darkText,
+                    fontSize: context.font(11),
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _BendaharaBottomBar extends StatelessWidget {
   final int activeIndex;
+  final bool isCreateMenuOpen;
+  final bool showCreateButton;
   final VoidCallback onHomeTap;
-  final VoidCallback onPlusTap;
   final VoidCallback onCashbookTap;
+  final VoidCallback onPlusTap;
+  final VoidCallback onProfileTap;
 
   const _BendaharaBottomBar({
     required this.activeIndex,
+    required this.isCreateMenuOpen,
+    required this.showCreateButton,
     required this.onHomeTap,
-    required this.onPlusTap,
     required this.onCashbookTap,
+    required this.onPlusTap,
+    required this.onProfileTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final barHeight = showCreateButton
+        ? (context.isSmallPhone ? 136.0 : 146.0)
+        : (context.isSmallPhone ? 76.0 : 82.0);
+    final plusRight = context.isCompactWidth ? 18.0 : 24.0;
+
+    return SizedBox(
+      height: barHeight,
+      child: Stack(
+            alignment: Alignment.bottomCenter,
+            clipBehavior: Clip.none,
+            children: [
+              const _BottomGlow(),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(30),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(
+                    sigmaX: 14,
+                    sigmaY: 14,
+                  ),
+                  child: Container(
+                    height: 56,
+                    decoration: _glassNavDecoration(),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _NavIconButton(
+                            icon: Icons.home_outlined,
+                            activeIcon: Icons.home_rounded,
+                            isActive: activeIndex == 0,
+                            onTap: onHomeTap,
+                          ),
+                        ),
+                        Expanded(
+                          child: _NavIconButton(
+                            icon: Icons.auto_stories_outlined,
+                            activeIcon: Icons.menu_book_rounded,
+                            isActive: activeIndex == 1,
+                            onTap: onCashbookTap,
+                          ),
+                        ),
+                        Expanded(
+                          child: _NavIconButton(
+                            icon: Icons.person_outline_rounded,
+                            activeIcon: Icons.person_rounded,
+                            isActive: activeIndex == 2,
+                            onTap: onProfileTap,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          if (showCreateButton)
+            Positioned(
+              top: -14,
+              right: plusRight,
+              child: _FloatingPlusButton(
+                isOpen: isCreateMenuOpen,
+                onTap: onPlusTap,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SekretarisBottomBar extends StatelessWidget {
+  final int activeIndex;
+  final VoidCallback onCashbookTap;
+  final VoidCallback onCategoryTap;
+  final VoidCallback onProfileTap;
+
+  const _SekretarisBottomBar({
+    required this.activeIndex,
+    required this.onCashbookTap,
+    required this.onCategoryTap,
+    required this.onProfileTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 82,
+      height: context.isSmallPhone ? 76 : 82,
       child: Stack(
         alignment: Alignment.bottomCenter,
         clipBehavior: Clip.none,
         children: [
           const _BottomGlow(),
-
           ClipRRect(
             borderRadius: BorderRadius.circular(30),
             child: BackdropFilter(
@@ -204,19 +551,26 @@ class _BendaharaBottomBar extends StatelessWidget {
                   children: [
                     Expanded(
                       child: _NavIconButton(
-                        icon: Icons.home_outlined,
-                        activeIcon: Icons.home_rounded,
+                        icon: Icons.auto_stories_outlined,
+                        activeIcon: Icons.menu_book_rounded,
                         isActive: activeIndex == 0,
-                        onTap: onHomeTap,
+                        onTap: onCashbookTap,
                       ),
                     ),
-                    const SizedBox(width: 74),
                     Expanded(
                       child: _NavIconButton(
                         icon: Icons.grid_view_rounded,
                         activeIcon: Icons.grid_view_rounded,
                         isActive: activeIndex == 1,
-                        onTap: onCashbookTap,
+                        onTap: onCategoryTap,
+                      ),
+                    ),
+                    Expanded(
+                      child: _NavIconButton(
+                        icon: Icons.person_outline_rounded,
+                        activeIcon: Icons.person_rounded,
+                        isActive: activeIndex == 2,
+                        onTap: onProfileTap,
                       ),
                     ),
                   ],
@@ -224,8 +578,6 @@ class _BendaharaBottomBar extends StatelessWidget {
               ),
             ),
           ),
-
-          _FloatingPlusButton(onTap: onPlusTap),
         ],
       ),
     );
@@ -236,29 +588,30 @@ class _OwnerBottomBar extends StatelessWidget {
   final int activeIndex;
   final VoidCallback onHomeTap;
   final VoidCallback onCashbookTap;
-  final VoidCallback onPlusTap;
-  final VoidCallback onCategoryTap;
+  final IconData thirdIcon;
+  final IconData thirdActiveIcon;
+  final VoidCallback onThirdTap;
   final VoidCallback onProfileTap;
 
   const _OwnerBottomBar({
     required this.activeIndex,
     required this.onHomeTap,
     required this.onCashbookTap,
-    required this.onPlusTap,
-    required this.onCategoryTap,
+    required this.thirdIcon,
+    required this.thirdActiveIcon,
+    required this.onThirdTap,
     required this.onProfileTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 82,
+      height: context.isSmallPhone ? 76 : 82,
       child: Stack(
         alignment: Alignment.bottomCenter,
         clipBehavior: Clip.none,
         children: [
           const _BottomGlow(),
-
           ClipRRect(
             borderRadius: BorderRadius.circular(30),
             child: BackdropFilter(
@@ -281,19 +634,18 @@ class _OwnerBottomBar extends StatelessWidget {
                     ),
                     Expanded(
                       child: _NavIconButton(
-                        icon: Icons.volunteer_activism_outlined,
-                        activeIcon: Icons.volunteer_activism_rounded,
+                        icon: Icons.auto_stories_outlined,
+                        activeIcon: Icons.menu_book_rounded,
                         isActive: activeIndex == 1,
                         onTap: onCashbookTap,
                       ),
                     ),
-                    const SizedBox(width: 70),
                     Expanded(
                       child: _NavIconButton(
-                        icon: Icons.grid_view_rounded,
-                        activeIcon: Icons.grid_view_rounded,
+                        icon: thirdIcon,
+                        activeIcon: thirdActiveIcon,
                         isActive: activeIndex == 2,
-                        onTap: onCategoryTap,
+                        onTap: onThirdTap,
                       ),
                     ),
                     Expanded(
@@ -309,8 +661,6 @@ class _OwnerBottomBar extends StatelessWidget {
               ),
             ),
           ),
-
-          _FloatingPlusButton(onTap: onPlusTap),
         ],
       ),
     );
@@ -351,45 +701,34 @@ class _BottomGlow extends StatelessWidget {
 }
 
 class _FloatingPlusButton extends StatelessWidget {
+  final bool isOpen;
   final VoidCallback onTap;
 
   const _FloatingPlusButton({
+    required this.isOpen,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Positioned(
-      top: 0,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Container(
-              width: 68,
-              height: 68,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.blue.withOpacity(0.30),
-                    blurRadius: 22,
-                    spreadRadius: 2,
-                  ),
-                  BoxShadow(
-                    color: AppColors.teal.withOpacity(0.28),
-                    blurRadius: 28,
-                    spreadRadius: 2,
-                  ),
-                ],
-              ),
-            ),
-            AnimatedContainer(
+    return GestureDetector(
+      onTap: onTap,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          const SizedBox(
+            width: 68,
+            height: 68,
+          ),
+          AnimatedScale(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutBack,
+            scale: isOpen ? 1.08 : 1.0,
+            child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutBack,
-              width: 62,
-              height: 62,
+              width: context.isSmallPhone ? 56 : 62,
+              height: context.isSmallPhone ? 56 : 62,
               decoration: BoxDecoration(
                 color: Colors.white.withOpacity(0.92),
                 shape: BoxShape.circle,
@@ -399,14 +738,9 @@ class _FloatingPlusButton extends StatelessWidget {
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.14),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
-                  ),
-                  BoxShadow(
-                    color: Colors.white.withOpacity(0.55),
-                    blurRadius: 8,
-                    offset: const Offset(0, -2),
+                    color: Colors.black.withOpacity(0.10),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
                   ),
                 ],
               ),
@@ -421,18 +755,23 @@ class _FloatingPlusButton extends StatelessWidget {
                       shaderCallback: (bounds) {
                         return AppColors.primaryGradient.createShader(bounds);
                       },
-                      child: const Icon(
-                        Icons.add_rounded,
-                        size: 42,
-                        color: Colors.white,
+                      child: AnimatedRotation(
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOutBack,
+                        turns: isOpen ? 0.125 : 0,
+                        child: Icon(
+                          Icons.add_rounded,
+                          size: context.isSmallPhone ? 38 : 42,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -488,7 +827,7 @@ class _NavIconButton extends StatelessWidget {
                   child: Icon(
                     isActive ? activeIcon : icon,
                     color: Colors.white,
-                    size: 29,
+                    size: context.isSmallPhone ? 27 : 29,
                   ),
                 ),
               ),
@@ -496,7 +835,7 @@ class _NavIconButton extends StatelessWidget {
               AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
-                width: isActive ? 34 : 0,
+                width: isActive ? (context.isSmallPhone ? 28 : 34) : 0,
                 height: 4,
                 decoration: BoxDecoration(
                   color: Colors.white,

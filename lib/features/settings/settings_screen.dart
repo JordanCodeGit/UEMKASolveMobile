@@ -1,10 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
-import '/core/constants/app_colors.dart';
-import '/core/widgets/app_popup.dart';
-import '/features/auth/controllers/auth_controller.dart';
+import 'package:uemkasolve_mobile/core/constants/app_colors.dart';
+import 'package:uemkasolve_mobile/core/constants/api_constants.dart';
+import 'package:uemkasolve_mobile/core/widgets/app_popup.dart';
+import 'package:uemkasolve_mobile/features/auth/controllers/auth_controller.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -14,18 +18,33 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  final _businessNameController = TextEditingController();
+
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
+
   final _currentPasswordController = TextEditingController();
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
+  final _imagePicker = ImagePicker();
+
+  int _selectedTab = 0;
+
+  bool _obscureCurrentPassword = true;
   bool _obscureNewPassword = true;
   bool _obscureConfirmPassword = true;
+
   bool _isSyncedFromSession = false;
+  bool _isSavingBusiness = false;
+  bool _isSavingAccount = false;
+
+  File? _selectedLogoFile;
+  String? _selectedLogoName;
 
   @override
   void dispose() {
+    _businessNameController.dispose();
     _nameController.dispose();
     _emailController.dispose();
     _currentPasswordController.dispose();
@@ -37,17 +56,126 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void _syncUserData({
     required String name,
     required String email,
+    required String businessName,
   }) {
     if (_isSyncedFromSession) return;
 
     _nameController.text = name;
     _emailController.text = email;
+    _businessNameController.text = businessName;
+
     _isSyncedFromSession = true;
   }
 
-  Future<void> _saveChanges() async {
+  Future<void> _pickLogo() async {
+    final pickedFile = await _imagePicker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 90,
+    );
+
+    if (pickedFile == null) return;
+
+    final file = File(pickedFile.path);
+    final fileSize = await file.length();
+    final fileName = pickedFile.name;
+    final lowerName = fileName.toLowerCase();
+
+    final isValidImage = lowerName.endsWith('.jpg') ||
+        lowerName.endsWith('.jpeg') ||
+        lowerName.endsWith('.png') ||
+        lowerName.endsWith('.webp');
+
+    if (!isValidImage) {
+      if (!mounted) return;
+
+      await AppPopup.warning(
+        context,
+        title: 'Format Logo Tidak Valid',
+        message: 'Logo usaha hanya mendukung file JPG, JPEG, PNG, atau WEBP.',
+      );
+      return;
+    }
+
+    if (fileSize > 2 * 1024 * 1024) {
+      if (!mounted) return;
+
+      await AppPopup.warning(
+        context,
+        title: 'Ukuran Logo Terlalu Besar',
+        message: 'Ukuran logo usaha maksimal 2 MB.',
+      );
+      return;
+    }
+
+    setState(() {
+      _selectedLogoFile = file;
+      _selectedLogoName = fileName;
+    });
+  }
+
+  Future<void> _saveBusinessProfile() async {
+    final businessName = _businessNameController.text.trim();
+
+    if (businessName.isEmpty) {
+      await AppPopup.warning(
+        context,
+        title: 'Nama Usaha Kosong',
+        message: 'Nama usaha wajib diisi.',
+      );
+      return;
+    }
+
+    setState(() => _isSavingBusiness = true);
+
+    try {
+      await ref.read(authControllerProvider.notifier).updateBusinessProfile(
+            namaUsaha: businessName,
+            logoFile: _selectedLogoFile,
+          );
+
+      final authState = ref.read(authControllerProvider);
+
+      if (!mounted) return;
+
+      if (authState.hasError) {
+        await AppPopup.error(
+          context,
+          title: 'Gagal Menyimpan Profil Usaha',
+          message: _cleanErrorMessage(authState.error),
+        );
+        return;
+      }
+
+      setState(() {
+        _selectedLogoFile = null;
+        _selectedLogoName = null;
+      });
+
+      await AppPopup.success(
+        context,
+        title: 'Profil Usaha Disimpan',
+        message: 'Profil usaha berhasil diperbarui.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      await AppPopup.error(
+        context,
+        title: 'Gagal Menyimpan Profil Usaha',
+        message: _cleanErrorMessage(e),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSavingBusiness = false);
+      }
+    }
+  }
+
+  Future<void> _saveAccountProfile({required bool isGoogleAccount}) async {
     final name = _nameController.text.trim();
     final email = _emailController.text.trim();
+
+    final currentPassword = _currentPasswordController.text.trim();
     final newPassword = _newPasswordController.text.trim();
     final confirmPassword = _confirmPasswordController.text.trim();
 
@@ -60,20 +188,133 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       return;
     }
 
-    if (newPassword.isNotEmpty && newPassword != confirmPassword) {
-      await AppPopup.error(
+    if (!email.contains('@')) {
+      await AppPopup.warning(
         context,
-        title: 'Password Tidak Sama',
-        message: 'Konfirmasi password baru harus sama dengan password baru.',
+        title: 'Email Tidak Valid',
+        message: 'Masukkan format email yang benar.',
       );
       return;
     }
 
-    await AppPopup.success(
-      context,
-      title: 'Perubahan Disimpan',
-      message: 'Perubahan profil berhasil disimpan secara sementara.',
-    );
+    final wantsToChangePassword = currentPassword.isNotEmpty ||
+        newPassword.isNotEmpty ||
+        confirmPassword.isNotEmpty;
+
+    if (!isGoogleAccount && wantsToChangePassword) {
+      if (currentPassword.isEmpty ||
+          newPassword.isEmpty ||
+          confirmPassword.isEmpty) {
+        await AppPopup.warning(
+          context,
+          title: 'Password Belum Lengkap',
+          message:
+              'Untuk mengubah password, isi password saat ini, password baru, dan konfirmasi password baru.',
+        );
+        return;
+      }
+
+      if (newPassword.length < 8) {
+        await AppPopup.warning(
+          context,
+          title: 'Password Terlalu Pendek',
+          message: 'Password baru minimal 8 karakter.',
+        );
+        return;
+      }
+
+      if (newPassword != confirmPassword) {
+        await AppPopup.error(
+          context,
+          title: 'Password Tidak Sama',
+          message: 'Konfirmasi password baru harus sama dengan password baru.',
+        );
+        return;
+      }
+    }
+
+    setState(() => _isSavingAccount = true);
+
+    try {
+      await ref.read(authControllerProvider.notifier).updateProfile(
+            name: name,
+            email: email,
+          );
+
+      var authState = ref.read(authControllerProvider);
+
+      if (!mounted) return;
+
+      if (authState.hasError) {
+        await AppPopup.error(
+          context,
+          title: 'Gagal Menyimpan Profil Akun',
+          message: _cleanErrorMessage(authState.error),
+        );
+        return;
+      }
+
+      if (!isGoogleAccount && wantsToChangePassword) {
+        await ref.read(authControllerProvider.notifier).changePassword(
+              currentPassword: currentPassword,
+              password: newPassword,
+              passwordConfirmation: confirmPassword,
+            );
+
+        authState = ref.read(authControllerProvider);
+
+        if (!mounted) return;
+
+        if (authState.hasError) {
+          await AppPopup.error(
+            context,
+            title: 'Gagal Mengubah Password',
+            message: _cleanErrorMessage(authState.error),
+          );
+          return;
+        }
+
+        _currentPasswordController.clear();
+        _newPasswordController.clear();
+        _confirmPasswordController.clear();
+      }
+
+      if (!mounted) return;
+
+      await AppPopup.success(
+        context,
+        title: 'Profil Akun Disimpan',
+        message: isGoogleAccount
+            ? 'Profil akun Google berhasil diperbarui.'
+            : wantsToChangePassword
+                ? 'Profil akun dan password berhasil diperbarui.'
+                : 'Profil akun berhasil diperbarui.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      await AppPopup.error(
+        context,
+        title: 'Gagal Menyimpan Profil Akun',
+        message: _cleanErrorMessage(e),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSavingAccount = false);
+      }
+    }
+  }
+
+  String _cleanErrorMessage(Object? error) {
+    final raw = error?.toString() ?? 'Terjadi kesalahan.';
+
+    return raw
+        .replaceAll('Exception:', '')
+        .replaceAll('AppException:', '')
+        .replaceAll('ValidationException:', '')
+        .replaceAll('ForbiddenException:', '')
+        .replaceAll('UnauthorizedException:', '')
+        .trim();
   }
 
   void _backToHome() {
@@ -83,16 +324,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(authControllerProvider).valueOrNull;
-    final userName = session?.user.name.trim().isNotEmpty == true
-        ? session!.user.name.trim()
-        : 'Pengguna';
-    final userEmail = session?.user.email.trim().isNotEmpty == true
-        ? session!.user.email.trim()
-        : '-';
+    final user = session?.user;
+
+    final userName =
+        user?.name.trim().isNotEmpty == true ? user!.name.trim() : 'Pengguna';
+
+    final userEmail =
+        user?.email.trim().isNotEmpty == true ? user!.email.trim() : '-';
+
+    final businessName = user?.business?.namaUsaha.trim() ?? '';
+    final businessLogoUrl = _resolveBusinessLogoUrl(user?.business?.logo);
+    final isGoogleAccount = user?.isGoogleAccount ?? false;
 
     _syncUserData(
       name: userName,
       email: userEmail,
+      businessName: businessName,
     );
 
     return Scaffold(
@@ -113,207 +360,563 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 6),
-            Stack(
-              alignment: Alignment.topCenter,
-              clipBehavior: Clip.none,
+            _ProfileHeader(
+              userName: userName,
+              userEmail: userEmail,
+              businessLogoUrl: businessLogoUrl,
+            ),
+            const SizedBox(height: 124),
+            _ProfileTabs(
+              selectedTab: _selectedTab,
+              onChanged: (index) {
+                setState(() => _selectedTab = index);
+              },
+            ),
+            const SizedBox(height: 24),
+            if (_selectedTab == 0)
+              _buildBusinessProfile(businessLogoUrl: businessLogoUrl)
+            else
+              _buildAccountProfile(isGoogleAccount: isGoogleAccount),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBusinessProfile({
+    required String? businessLogoUrl,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionTitle('Ubah Profil Usaha'),
+        const SizedBox(height: 20),
+        const _ProfileLabel(
+          text: 'Nama Usaha',
+          isRequired: true,
+        ),
+        const SizedBox(height: 8),
+        _ProfileTextField(
+          controller: _businessNameController,
+          hintText: 'Nama usaha',
+          prefixIcon: Icons.storefront_rounded,
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Nama usaha akan muncul di laporan PDF',
+          style: TextStyle(
+            color: AppColors.softText,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 20),
+        const _ProfileLabel(text: 'Logo Usaha'),
+        const SizedBox(height: 8),
+        InkWell(
+          onTap: _isSavingBusiness ? null : _pickLogo,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 13,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.inputBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
               children: [
-                Container(
-                  height: 74,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    gradient: AppColors.primaryGradient,
-                    borderRadius: BorderRadius.circular(9),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.blue.withOpacity(0.16),
-                        blurRadius: 14,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
+                const Icon(
+                  Icons.image_outlined,
+                  color: AppColors.blue,
+                  size: 22,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _selectedLogoName ?? 'Pilih logo usaha',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _selectedLogoName == null
+                          ? AppColors.softText
+                          : AppColors.darkText,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                Positioned(
-                  top: 32,
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 78,
-                        height: 78,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(7),
-                          border: Border.all(
-                            color: const Color(0xFFE2E8F0),
-                            width: 1,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.05),
-                              blurRadius: 12,
-                              offset: const Offset(0, 5),
-                            ),
-                          ],
-                        ),
-                        child: Image.asset(
-                          'assets/images/logo.png',
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) {
-                            return const Icon(
-                              Icons.trending_up_rounded,
-                              color: AppColors.blue,
-                              size: 44,
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        userName,
-                        style: const TextStyle(
-                          color: AppColors.darkText,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          height: 1,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        userEmail,
-                        style: const TextStyle(
-                          color: AppColors.softText,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w500,
-                          height: 1,
-                        ),
-                      ),
-                    ],
+                const SizedBox(width: 8),
+                const Icon(
+                  Icons.upload_file_rounded,
+                  color: AppColors.softText,
+                  size: 20,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Format: PNG, JPG, JPEG, WEBP, maksimal 2MB',
+          style: TextStyle(
+            color: AppColors.softText,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 26),
+        _GradientActionButton(
+          text: 'Simpan Perubahan',
+          isLoading: _isSavingBusiness,
+          onPressed: _saveBusinessProfile,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAccountProfile({
+    required bool isGoogleAccount,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionTitle('Ubah Akun'),
+        const SizedBox(height: 20),
+        const _ProfileLabel(
+          text: 'Nama Lengkap',
+          isRequired: true,
+        ),
+        const SizedBox(height: 8),
+        _ProfileTextField(
+          controller: _nameController,
+          hintText: 'Nama lengkap',
+          prefixIcon: Icons.person_outline_rounded,
+        ),
+        const SizedBox(height: 16),
+        const _ProfileLabel(
+          text: 'Email',
+          isRequired: true,
+        ),
+        const SizedBox(height: 8),
+        _ProfileTextField(
+          controller: _emailController,
+          hintText: 'Email',
+          keyboardType: TextInputType.emailAddress,
+          prefixIcon: Icons.email_outlined,
+        ),
+        if (isGoogleAccount) ...[
+          const SizedBox(height: 18),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEAF6FF),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: const Color(0xFFDCEEFF),
+              ),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  color: AppColors.blue,
+                  size: 20,
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Akun ini terhubung dengan Google. Perubahan password tidak tersedia untuk akun Google.',
+                    style: TextStyle(
+                      color: AppColors.darkText,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      height: 1.4,
+                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 124),
-            Container(
-              height: 28,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: const Color(0xFFBFDFFF),
-                borderRadius: BorderRadius.circular(5),
+          ),
+        ],
+        if (!isGoogleAccount) ...[
+          const SizedBox(height: 28),
+          const _SectionTitle('Ubah Password'),
+          const SizedBox(height: 14),
+          const _ProfileLabel(text: 'Password Saat Ini'),
+          const SizedBox(height: 8),
+          _ProfileTextField(
+            controller: _currentPasswordController,
+            hintText: 'Password saat ini',
+            obscureText: _obscureCurrentPassword,
+            prefixIcon: Icons.lock_outline_rounded,
+            suffixIcon: IconButton(
+              onPressed: () {
+                setState(() {
+                  _obscureCurrentPassword = !_obscureCurrentPassword;
+                });
+              },
+              icon: Icon(
+                _obscureCurrentPassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                color: AppColors.softText,
+                size: 20,
               ),
-              child: Container(
-                height: 19,
-                margin: const EdgeInsets.symmetric(horizontal: 7),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const _ProfileLabel(text: 'Password Baru'),
+          const SizedBox(height: 8),
+          _ProfileTextField(
+            controller: _newPasswordController,
+            hintText: 'Password baru',
+            obscureText: _obscureNewPassword,
+            prefixIcon: Icons.lock_reset_rounded,
+            suffixIcon: IconButton(
+              onPressed: () {
+                setState(() {
+                  _obscureNewPassword = !_obscureNewPassword;
+                });
+              },
+              icon: Icon(
+                _obscureNewPassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                color: AppColors.softText,
+                size: 20,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const _ProfileLabel(text: 'Konfirmasi Password Baru'),
+          const SizedBox(height: 8),
+          _ProfileTextField(
+            controller: _confirmPasswordController,
+            hintText: 'Konfirmasi password baru',
+            obscureText: _obscureConfirmPassword,
+            prefixIcon: Icons.lock_reset_rounded,
+            suffixIcon: IconButton(
+              onPressed: () {
+                setState(() {
+                  _obscureConfirmPassword = !_obscureConfirmPassword;
+                });
+              },
+              icon: Icon(
+                _obscureConfirmPassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                color: AppColors.softText,
+                size: 20,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 26),
+        _GradientActionButton(
+          text: 'Simpan Perubahan',
+          isLoading: _isSavingAccount,
+          onPressed: () => _saveAccountProfile(
+            isGoogleAccount: isGoogleAccount,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+String? _resolveBusinessLogoUrl(String? logo) {
+  final raw = logo?.trim();
+
+  if (raw == null || raw.isEmpty || raw.toLowerCase() == 'null') {
+    return null;
+  }
+
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    return raw;
+  }
+
+  final baseUrl = ApiConstants.baseUrl.replaceFirst(
+    RegExp(r'/api/?$'),
+    '',
+  );
+
+  final normalizedLogo = raw.replaceFirst(RegExp(r'^/+'), '');
+
+  if (normalizedLogo.startsWith('storage/')) {
+    return '$baseUrl/$normalizedLogo';
+  }
+
+  if (normalizedLogo.startsWith('logos/') ||
+      normalizedLogo.startsWith('business_logos/') ||
+      normalizedLogo.startsWith('uploads/')) {
+    return '$baseUrl/storage/$normalizedLogo';
+  }
+
+  return '$baseUrl/$normalizedLogo';
+}
+
+class _BusinessLogoImage extends StatelessWidget {
+  final String? logoUrl;
+  final double width;
+  final double height;
+  final BoxFit fit;
+
+  const _BusinessLogoImage({
+    required this.logoUrl,
+    required this.width,
+    required this.height,
+    required this.fit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final url = logoUrl;
+
+    if (url != null && url.isNotEmpty) {
+      return Image.network(
+        url,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (_, __, ___) => _DefaultBusinessLogo(
+          width: width,
+          height: height,
+          fit: fit,
+        ),
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+
+          return SizedBox(
+            width: width,
+            height: height,
+            child: const Center(
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.blue,
                 ),
-                alignment: Alignment.center,
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.person_outline_rounded,
-                      size: 13,
-                      color: AppColors.darkText,
-                    ),
-                    SizedBox(width: 5),
-                    Text(
-                      'Profil Akun',
-                      style: TextStyle(
-                        color: AppColors.darkText,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                      ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    return _DefaultBusinessLogo(
+      width: width,
+      height: height,
+      fit: fit,
+    );
+  }
+}
+
+class _DefaultBusinessLogo extends StatelessWidget {
+  final double width;
+  final double height;
+  final BoxFit fit;
+
+  const _DefaultBusinessLogo({
+    required this.width,
+    required this.height,
+    required this.fit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Image.asset(
+      'assets/images/logo.png',
+      width: width,
+      height: height,
+      fit: fit,
+      errorBuilder: (_, __, ___) => SizedBox(
+        width: width,
+        height: height,
+        child: const Icon(
+          Icons.storefront_rounded,
+          color: AppColors.blue,
+          size: 44,
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileHeader extends StatelessWidget {
+  final String userName;
+  final String userEmail;
+  final String? businessLogoUrl;
+
+  const _ProfileHeader({
+    required this.userName,
+    required this.userEmail,
+    required this.businessLogoUrl,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      alignment: Alignment.topCenter,
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          height: 74,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            gradient: AppColors.primaryGradient,
+            borderRadius: BorderRadius.circular(9),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.blue.withOpacity(0.16),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+        ),
+        Positioned(
+          top: 32,
+          child: Column(
+            children: [
+              Container(
+                width: 78,
+                height: 78,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.08),
+                      blurRadius: 12,
+                      offset: const Offset(0, 5),
                     ),
                   ],
                 ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            const _SectionTitle('Ubah Akun'),
-            const SizedBox(height: 14),
-            const _ProfileLabel(
-              text: 'Nama Lengkap',
-              isRequired: true,
-            ),
-            const SizedBox(height: 8),
-            _ProfileTextField(
-              controller: _nameController,
-              hintText: 'Nama lengkap',
-            ),
-            const SizedBox(height: 16),
-            const _ProfileLabel(
-              text: 'Email',
-              isRequired: true,
-            ),
-            const SizedBox(height: 8),
-            _ProfileTextField(
-              controller: _emailController,
-              hintText: 'Email',
-              keyboardType: TextInputType.emailAddress,
-            ),
-            const SizedBox(height: 28),
-            const _SectionTitle('Ubah Password'),
-            const SizedBox(height: 14),
-            const _ProfileLabel(text: 'Password Saat Ini'),
-            const SizedBox(height: 8),
-            _ProfileTextField(
-              controller: _currentPasswordController,
-              hintText: '',
-              obscureText: true,
-            ),
-            const SizedBox(height: 16),
-            const _ProfileLabel(text: 'Password Baru'),
-            const SizedBox(height: 8),
-            _ProfileTextField(
-              controller: _newPasswordController,
-              hintText: '',
-              obscureText: _obscureNewPassword,
-              suffixIcon: IconButton(
-                onPressed: () {
-                  setState(() {
-                    _obscureNewPassword = !_obscureNewPassword;
-                  });
-                },
-                icon: Icon(
-                  _obscureNewPassword
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
-                  color: AppColors.softText,
-                  size: 18,
+                child: _BusinessLogoImage(
+                  logoUrl: businessLogoUrl,
+                  width: 78,
+                  height: 78,
+                  fit: BoxFit.cover,
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            const _ProfileLabel(text: 'Konfirmasi Password Baru'),
-            const SizedBox(height: 8),
-            _ProfileTextField(
-              controller: _confirmPasswordController,
-              hintText: '',
-              obscureText: _obscureConfirmPassword,
-              suffixIcon: IconButton(
-                onPressed: () {
-                  setState(() {
-                    _obscureConfirmPassword = !_obscureConfirmPassword;
-                  });
-                },
-                icon: Icon(
-                  _obscureConfirmPassword
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
-                  color: AppColors.softText,
-                  size: 18,
+              const SizedBox(height: 8),
+              Text(
+                userName,
+                style: const TextStyle(
+                  color: AppColors.darkText,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  height: 1,
                 ),
               ),
-            ),
-            const SizedBox(height: 22),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: _SaveButton(
-                onPressed: _saveChanges,
+              const SizedBox(height: 3),
+              Text(
+                userEmail,
+                style: const TextStyle(
+                  color: AppColors.softText,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w500,
+                  height: 1,
+                ),
               ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ProfileTabs extends StatelessWidget {
+  final int selectedTab;
+  final ValueChanged<int> onChanged;
+
+  const _ProfileTabs({
+    required this.selectedTab,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 42,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFBFDFFF),
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _TabButton(
+              label: 'Profil Usaha',
+              icon: Icons.storefront_rounded,
+              isActive: selectedTab == 0,
+              onTap: () => onChanged(0),
             ),
-          ],
+          ),
+          Expanded(
+            child: _TabButton(
+              label: 'Profil Akun',
+              icon: Icons.manage_accounts_rounded,
+              isActive: selectedTab == 1,
+              onTap: () => onChanged(1),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TabButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  const _TabButton({
+    required this.label,
+    required this.icon,
+    required this.isActive,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: isActive ? Colors.white : Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: AppColors.darkText,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: AppColors.darkText,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -331,7 +934,7 @@ class _SectionTitle extends StatelessWidget {
       text,
       style: const TextStyle(
         color: AppColors.darkText,
-        fontSize: 16,
+        fontSize: 20,
         fontWeight: FontWeight.w900,
       ),
     );
@@ -349,28 +952,25 @@ class _ProfileLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Text(
-          text,
-          style: const TextStyle(
-            color: AppColors.darkText,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
+    return RichText(
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(
+          color: AppColors.darkText,
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
         ),
-        if (isRequired) ...[
-          const SizedBox(width: 4),
-          const Text(
-            '*',
-            style: TextStyle(
-              color: AppColors.danger,
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
+        children: [
+          if (isRequired)
+            const TextSpan(
+              text: ' *',
+              style: TextStyle(
+                color: AppColors.danger,
+                fontWeight: FontWeight.w900,
+              ),
             ),
-          ),
         ],
-      ],
+      ),
     );
   }
 }
@@ -378,68 +978,68 @@ class _ProfileLabel extends StatelessWidget {
 class _ProfileTextField extends StatelessWidget {
   final TextEditingController controller;
   final String hintText;
-  final bool obscureText;
   final TextInputType? keyboardType;
+  final bool obscureText;
+  final IconData? prefixIcon;
   final Widget? suffixIcon;
 
   const _ProfileTextField({
     required this.controller,
     required this.hintText,
-    this.obscureText = false,
     this.keyboardType,
+    this.obscureText = false,
+    this.prefixIcon,
     this.suffixIcon,
   });
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 39,
-      child: TextField(
-        controller: controller,
-        obscureText: obscureText,
-        keyboardType: keyboardType,
-        style: const TextStyle(
-          color: AppColors.darkText,
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
+    return TextField(
+      controller: controller,
+      keyboardType: keyboardType,
+      obscureText: obscureText,
+      style: const TextStyle(
+        color: AppColors.darkText,
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+      ),
+      decoration: InputDecoration(
+        hintText: hintText,
+        hintStyle: const TextStyle(
+          color: AppColors.softText,
+          fontSize: 13,
         ),
-        decoration: InputDecoration(
-          hintText: hintText,
-          hintStyle: const TextStyle(
-            color: AppColors.softText,
-            fontSize: 12,
+        prefixIcon: prefixIcon == null
+            ? null
+            : Icon(
+                prefixIcon,
+                color: AppColors.softText,
+                size: 20,
+              ),
+        suffixIcon: suffixIcon,
+        filled: true,
+        fillColor: AppColors.inputBg,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(24),
+          borderSide: const BorderSide(
+            color: AppColors.border,
           ),
-          suffixIcon: suffixIcon,
-          suffixIconConstraints: const BoxConstraints(
-            minWidth: 36,
-            minHeight: 36,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(24),
+          borderSide: const BorderSide(
+            color: AppColors.border,
           ),
-          filled: true,
-          fillColor: Colors.white,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 9,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(
-              color: Color(0xFFD1D5DB),
-              width: 1,
-            ),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(
-              color: Color(0xFFD1D5DB),
-              width: 1,
-            ),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(
-              color: AppColors.blue,
-              width: 1.3,
-            ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(24),
+          borderSide: const BorderSide(
+            color: AppColors.blue,
+            width: 1.4,
           ),
         ),
       ),
@@ -447,47 +1047,61 @@ class _ProfileTextField extends StatelessWidget {
   }
 }
 
-class _SaveButton extends StatelessWidget {
-  final VoidCallback onPressed;
+class _GradientActionButton extends StatelessWidget {
+  final String text;
+  final bool isLoading;
+  final VoidCallback? onPressed;
 
-  const _SaveButton({
+  const _GradientActionButton({
+    required this.text,
+    required this.isLoading,
     required this.onPressed,
   });
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 36,
+      height: 49,
+      width: double.infinity,
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: AppColors.primaryGradient,
-          borderRadius: BorderRadius.circular(5),
+          borderRadius: BorderRadius.circular(24),
           boxShadow: [
             BoxShadow(
-              color: AppColors.blue.withOpacity(0.18),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
+              color: AppColors.blue.withOpacity(0.22),
+              blurRadius: 14,
+              offset: const Offset(0, 7),
             ),
           ],
         ),
         child: ElevatedButton(
-          onPressed: onPressed,
+          onPressed: isLoading ? null : onPressed,
           style: ElevatedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
             backgroundColor: Colors.transparent,
+            disabledBackgroundColor: Colors.transparent,
             shadowColor: Colors.transparent,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(5),
+              borderRadius: BorderRadius.circular(24),
             ),
           ),
-          child: const Text(
-            'Simpan Perubahan',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
+          child: isLoading
+              ? const SizedBox(
+                  width: 19,
+                  height: 19,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : Text(
+                  text,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
         ),
       ),
     );

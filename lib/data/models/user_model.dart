@@ -5,6 +5,7 @@ class UserModel {
   final String? role;
   final String? emailVerifiedAt;
   final bool hasPendingInvitation;
+  final bool isGoogleAccount;
   final BusinessSummary? business;
 
   const UserModel({
@@ -14,6 +15,7 @@ class UserModel {
     this.role,
     this.emailVerifiedAt,
     this.hasPendingInvitation = false,
+    this.isGoogleAccount = false,
     this.business,
   });
 
@@ -24,11 +26,11 @@ class UserModel {
       email: json['email']?.toString() ?? '',
       role: json['role']?.toString(),
       emailVerifiedAt: json['email_verified_at']?.toString(),
-      hasPendingInvitation: json['has_pending_invitation'] == true ||
-          json['has_pending_invitation'] == 1,
+      hasPendingInvitation: _parseBool(json['has_pending_invitation']),
+      isGoogleAccount: _parseBool(json['is_google_account']),
       business: json['business'] != null
           ? BusinessSummary.fromJson(
-              Map<String, dynamic>.from(json['business']),
+              Map<String, dynamic>.from(json['business'] as Map),
             )
           : null,
     );
@@ -42,17 +44,18 @@ class UserModel {
       'role': role,
       'email_verified_at': emailVerifiedAt,
       'has_pending_invitation': hasPendingInvitation,
+      'is_google_account': isGoogleAccount,
       'business': business?.toJson(),
     };
   }
 
   bool get hasRole => role != null && role!.isNotEmpty;
 
-  bool get isOwner => role == 'owner';
+  bool get isOwner => role?.toLowerCase().trim() == 'owner';
 
-  bool get isSekretaris => role == 'sekretaris';
+  bool get isSekretaris => role?.toLowerCase().trim() == 'sekretaris';
 
-  bool get isBendahara => role == 'bendahara';
+  bool get isBendahara => role?.toLowerCase().trim() == 'bendahara';
 
   bool get isEmailVerified =>
       emailVerifiedAt != null && emailVerifiedAt!.isNotEmpty;
@@ -64,6 +67,7 @@ class UserModel {
     String? role,
     String? emailVerifiedAt,
     bool? hasPendingInvitation,
+    bool? isGoogleAccount,
     BusinessSummary? business,
   }) {
     return UserModel(
@@ -72,10 +76,17 @@ class UserModel {
       email: email ?? this.email,
       role: role ?? this.role,
       emailVerifiedAt: emailVerifiedAt ?? this.emailVerifiedAt,
-      hasPendingInvitation:
-          hasPendingInvitation ?? this.hasPendingInvitation,
+      hasPendingInvitation: hasPendingInvitation ?? this.hasPendingInvitation,
+      isGoogleAccount: isGoogleAccount ?? this.isGoogleAccount,
       business: business ?? this.business,
     );
+  }
+
+  static bool _parseBool(dynamic value) {
+    if (value == true || value == 1) return true;
+
+    final text = value?.toString().toLowerCase().trim();
+    return text == 'true' || text == '1' || text == 'yes';
   }
 }
 
@@ -93,8 +104,14 @@ class BusinessSummary {
   factory BusinessSummary.fromJson(Map<String, dynamic> json) {
     return BusinessSummary(
       id: int.parse(json['id'].toString()),
-      namaUsaha: json['nama_usaha']?.toString() ?? '',
-      logo: json['logo']?.toString(),
+      namaUsaha: json['nama_usaha']?.toString() ??
+          json['nama_perusahaan']?.toString() ??
+          '',
+      logo: _firstNonEmpty([
+        json['logo_url'],
+        json['logo'],
+        json['logo_path'],
+      ]),
     );
   }
 
@@ -104,5 +121,16 @@ class BusinessSummary {
       'nama_usaha': namaUsaha,
       'logo': logo,
     };
+  }
+
+  static String? _firstNonEmpty(List<dynamic> values) {
+    for (final value in values) {
+      final text = value?.toString().trim();
+      if (text != null && text.isNotEmpty && text.toLowerCase() != 'null') {
+        return text;
+      }
+    }
+
+    return null;
   }
 }

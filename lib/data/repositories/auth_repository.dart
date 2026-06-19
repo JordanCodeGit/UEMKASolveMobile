@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/api_constants.dart';
@@ -43,8 +45,104 @@ class AuthRepository {
 
     await storage.saveToken(session.accessToken);
     await storage.saveSession(session.toStorageJson());
+    await storage.saveRememberMe(remember);
 
     return session;
+  }
+
+  Future<AuthSession> setupBusiness({
+    required String namaUsaha,
+    File? logoFile,
+    required AuthSession currentSession,
+  }) async {
+    final formData = FormData.fromMap({
+      'nama_usaha': namaUsaha,
+      'nama_perusahaan': namaUsaha,
+      if (logoFile != null)
+        'logo': await MultipartFile.fromFile(
+          logoFile.path,
+          filename: logoFile.path.split(Platform.pathSeparator).last,
+        ),
+    });
+
+    await apiService.post(
+      ApiConstants.setupBusiness,
+      body: formData,
+    );
+
+    UserModel updatedUser;
+
+    try {
+      final response = await apiService.get(ApiConstants.user);
+      final data = Map<String, dynamic>.from(response.data as Map);
+      final userData = Map<String, dynamic>.from(data['user'] as Map);
+      updatedUser = UserModel.fromJson(userData);
+    } catch (_) {
+      updatedUser = currentSession.user;
+    }
+
+    if (updatedUser.business == null) {
+      updatedUser = updatedUser.copyWith(
+        business: BusinessSummary(
+          id: currentSession.user.business?.id ?? 0,
+          namaUsaha: namaUsaha,
+          logo: currentSession.user.business?.logo,
+        ),
+      );
+    }
+
+    final updatedSession = AuthSession(
+      accessToken: currentSession.accessToken,
+      tokenType: currentSession.tokenType,
+      user: updatedUser,
+    );
+
+    await storage.saveToken(updatedSession.accessToken);
+    await storage.saveSession(updatedSession.toStorageJson());
+
+    return updatedSession;
+  }
+
+
+  Future<AuthSession> updateBusinessProfile({
+    required String namaUsaha,
+    File? logoFile,
+    required AuthSession currentSession,
+  }) async {
+    final formData = FormData.fromMap({
+      'name': currentSession.user.name,
+      'email': currentSession.user.email,
+      'nama_usaha': namaUsaha,
+      'nama_perusahaan': namaUsaha,
+      if (logoFile != null)
+        'logo': await MultipartFile.fromFile(
+          logoFile.path,
+          filename: logoFile.path.split(Platform.pathSeparator).last,
+        ),
+    });
+
+    await apiService.post(
+      ApiConstants.businessProfileUpdate,
+      body: formData,
+    );
+
+    final response = await apiService.get(ApiConstants.user);
+
+    final data = Map<String, dynamic>.from(response.data as Map);
+    final userData = Map<String, dynamic>.from(data['user'] as Map);
+
+    final updatedUser = UserModel.fromJson(userData);
+
+    final updatedSession = AuthSession(
+      accessToken: currentSession.accessToken,
+      tokenType: currentSession.tokenType,
+      user: updatedUser,
+    );
+
+    await storage.saveToken(updatedSession.accessToken);
+    await storage.saveSession(updatedSession.toStorageJson());
+
+    return updatedSession;
   }
 
   Future<AuthSession> googleLogin({
@@ -64,6 +162,7 @@ class AuthRepository {
 
     await storage.saveToken(session.accessToken);
     await storage.saveSession(session.toStorageJson());
+    await storage.saveRememberMe(true);
 
     return session;
   }
@@ -112,6 +211,53 @@ class AuthRepository {
     );
   }
 
+  Future<AuthSession> updateProfile({
+    required String name,
+    required String email,
+    required AuthSession currentSession,
+  }) async {
+    await apiService.post(
+      ApiConstants.profileUpdate,
+      body: {
+        'name': name,
+        'email': email,
+      },
+    );
+
+    final response = await apiService.get(ApiConstants.user);
+
+    final data = Map<String, dynamic>.from(response.data as Map);
+    final userData = Map<String, dynamic>.from(data['user'] as Map);
+
+    final updatedUser = UserModel.fromJson(userData);
+
+    final updatedSession = AuthSession(
+      accessToken: currentSession.accessToken,
+      tokenType: currentSession.tokenType,
+      user: updatedUser,
+    );
+
+    await storage.saveToken(updatedSession.accessToken);
+    await storage.saveSession(updatedSession.toStorageJson());
+
+    return updatedSession;
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String password,
+    required String passwordConfirmation,
+  }) async {
+    await apiService.post(
+      ApiConstants.changePassword,
+      body: {
+        'current_password': currentPassword,
+        'password': password,
+        'password_confirmation': passwordConfirmation,
+      },
+    );
+  }
+
   Future<void> logout() async {
     try {
       await apiService.post(ApiConstants.logout);
@@ -123,6 +269,13 @@ class AuthRepository {
   }
 
   Future<AuthSession?> restoreSession() async {
+    final rememberMe = await storage.readRememberMe();
+
+    if (!rememberMe) {
+      await clearSession();
+      return null;
+    }
+
     final rawSession = await storage.readSession();
 
     if (rawSession == null || rawSession.isEmpty) {
@@ -139,33 +292,5 @@ class AuthRepository {
 
   Future<void> clearSession() async {
     await storage.clear();
-  }
-
-  Future<AuthSession> setRole({
-    required String role,
-    required AuthSession currentSession,
-  }) async {
-    final response = await apiService.post(
-      ApiConstants.setRole,
-      body: {
-        'role': role,
-      },
-    );
-
-    final data = Map<String, dynamic>.from(response.data);
-    final updatedUser = UserModel.fromJson(
-      Map<String, dynamic>.from(data['user']),
-    );
-
-    final updatedSession = AuthSession(
-      accessToken: currentSession.accessToken,
-      tokenType: currentSession.tokenType,
-      user: updatedUser,
-    );
-
-    await storage.saveToken(updatedSession.accessToken);
-    await storage.saveSession(updatedSession.toStorageJson());
-
-    return updatedSession;
   }
 }

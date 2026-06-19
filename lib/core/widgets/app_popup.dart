@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '/core/constants/app_colors.dart';
+import '/core/utils/responsive.dart';
 
 enum AppPopupType {
   success,
@@ -23,86 +24,106 @@ class AppPopup {
       context: context,
       barrierDismissible: true,
       builder: (context) {
+        final maxHeight = MediaQuery.sizeOf(context).height * 0.78;
+        final inset = context.screenWidth < 360 ? 18.0 : 28.0;
+        final iconSize = context.isSmallPhone ? 62.0 : 72.0;
+
         return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+          insetPadding: EdgeInsets.symmetric(horizontal: inset),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(22),
           ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(
-                    color: config.color.withOpacity(0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    config.icon,
-                    color: config.color,
-                    size: 42,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: AppColors.darkText,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  _cleanMessage(message),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: AppColors.softText,
-                    fontSize: 14,
-                    height: 1.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 26),
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: DecoratedBox(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: maxHeight,
+              maxWidth: 430,
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                context.isSmallPhone ? 20 : 24,
+                context.isSmallPhone ? 24 : 28,
+                context.isSmallPhone ? 20 : 24,
+                22,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: iconSize,
+                    height: iconSize,
                     decoration: BoxDecoration(
-                      gradient: type == AppPopupType.success ||
-                              type == AppPopupType.info
-                          ? AppColors.primaryGradient
-                          : null,
-                      color: type == AppPopupType.error ||
-                              type == AppPopupType.warning
-                          ? config.color
-                          : null,
-                      borderRadius: BorderRadius.circular(24),
+                      color: config.color.withOpacity(0.12),
+                      shape: BoxShape.circle,
                     ),
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.transparent,
-                        shadowColor: Colors.transparent,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                      ),
+                    child: Icon(
+                      config.icon,
+                      color: config.color,
+                      size: iconSize * 0.58,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.darkText,
+                      fontSize: context.font(20),
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Flexible(
+                    child: SingleChildScrollView(
                       child: Text(
-                        buttonText,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
+                        _cleanMessage(message),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: AppColors.softText,
+                          fontSize: context.font(14),
+                          height: 1.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: type == AppPopupType.success ||
+                                type == AppPopupType.info
+                            ? AppColors.primaryGradient
+                            : null,
+                        color: type == AppPopupType.error ||
+                                type == AppPopupType.warning
+                            ? config.color
+                            : null,
+                        borderRadius: BorderRadius.circular(26),
+                      ),
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(26),
+                          ),
+                        ),
+                        child: Text(
+                          buttonText,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: context.font(14),
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );

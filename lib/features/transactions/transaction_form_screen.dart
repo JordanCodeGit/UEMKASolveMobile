@@ -1,56 +1,76 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '/core/constants/app_colors.dart';
 import '/core/widgets/app_popup.dart';
+import '/core/utils/responsive.dart';
+import '/core/utils/category_icon_mapper.dart';
+import '/data/models/category_model.dart';
+import '/data/models/ocr_result_model.dart';
+import '/data/repositories/category_repository.dart';
+import '/data/repositories/ocr_repository.dart';
+import '/data/repositories/transaction_repository.dart';
+import '/features/auth/controllers/auth_controller.dart';
+import '/features/cashbook/cashbook_screen.dart';
 
-class TransactionFormScreen extends StatefulWidget {
-  const TransactionFormScreen({super.key});
+class TransactionFormScreen extends ConsumerStatefulWidget {
+  final bool initialScan;
+  final String? initialReceiptPath;
+
+  const TransactionFormScreen({
+    super.key,
+    this.initialScan = false,
+    this.initialReceiptPath,
+  });
 
   @override
-  State<TransactionFormScreen> createState() => _TransactionFormScreenState();
+  ConsumerState<TransactionFormScreen> createState() =>
+      _TransactionFormScreenState();
 }
 
-class _TransactionFormScreenState extends State<TransactionFormScreen> {
+class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
   final _jumlahController = TextEditingController();
   final _catatanController = TextEditingController();
+  final _imagePicker = ImagePicker();
 
   String _selectedType = 'pengeluaran';
-  String? _selectedCategory;
+  CategoryModel? _selectedCategory;
   DateTime _selectedDate = DateTime.now();
+  String? _receiptPath;
 
-  final List<_DummyCategory> _categories = const [
-    _DummyCategory(
-      id: 'belanja_bahan_baku',
-      name: 'Belanja Bahan Baku',
-      type: 'pengeluaran',
-      icon: Icons.shopping_cart_outlined,
-    ),
-    _DummyCategory(
-      id: 'gaji_karyawan',
-      name: 'Gaji Karyawan',
-      type: 'pengeluaran',
-      icon: Icons.groups_outlined,
-    ),
-    _DummyCategory(
-      id: 'sewa_ruko',
-      name: 'Sewa Ruko',
-      type: 'pengeluaran',
-      icon: Icons.home_work_outlined,
-    ),
-    _DummyCategory(
-      id: 'penjualan_produk',
-      name: 'Penjualan Produk',
-      type: 'pemasukan',
-      icon: Icons.point_of_sale_outlined,
-    ),
-    _DummyCategory(
-      id: 'pemasukan_lainnya',
-      name: 'Pemasukan Lainnya',
-      type: 'pemasukan',
-      icon: Icons.add_card_outlined,
-    ),
-  ];
+  bool _isLoadingCategories = true;
+  bool _isSubmitting = false;
+  bool _isScanning = false;
+  bool _hasTriggeredInitialScan = false;
+  bool _isCategoryListOpen = false;
+  List<CategoryModel> _categories = [];
+
+  @override
+  void initState() {
+    super.initState();
+
+    final initialReceiptPath = widget.initialReceiptPath?.trim();
+    if (initialReceiptPath != null && initialReceiptPath.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _processInitialReceiptImage(initialReceiptPath);
+      });
+      return;
+    }
+
+    _loadCategories().then((_) {
+      if (!mounted || !widget.initialScan || _hasTriggeredInitialScan) return;
+      _hasTriggeredInitialScan = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scanReceipt();
+      });
+    });
+  }
 
   @override
   void dispose() {
@@ -59,10 +79,72 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     super.dispose();
   }
 
-  List<_DummyCategory> get _filteredCategories {
-    return _categories
-        .where((category) => category.type == _selectedType)
-        .toList();
+  bool get _canManageCategory {
+    final role = ref.read(authControllerProvider).valueOrNull?.user.role;
+    return role?.toLowerCase().trim() == 'sekretaris';
+  }
+
+  Future<void> _loadCategories({String? preferredCategoryName}) async {
+    if (mounted) {
+      setState(() {
+        _isLoadingCategories = true;
+        _selectedCategory = null;
+        _isCategoryListOpen = false;
+      });
+    }
+
+    try {
+      final result = await ref.read(categoryRepositoryProvider).getCategories(
+            tipe: _selectedType,
+          );
+
+      if (!mounted) return;
+
+      final preferred = _findPreferredCategory(
+        categories: result,
+        preferredName: preferredCategoryName,
+      );
+
+      setState(() {
+        _categories = result;
+        _selectedCategory = preferred ?? (result.isEmpty ? null : result.first);
+        _isLoadingCategories = false;
+        _isCategoryListOpen = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _categories = [];
+        _selectedCategory = null;
+        _isLoadingCategories = false;
+        _isCategoryListOpen = false;
+      });
+
+      await AppPopup.error(
+        context,
+        title: 'Gagal Memuat Kategori',
+        message: _cleanErrorMessage(error),
+      );
+    }
+  }
+
+  CategoryModel? _findPreferredCategory({
+    required List<CategoryModel> categories,
+    String? preferredName,
+  }) {
+    final preferred = preferredName?.toLowerCase().trim();
+    if (preferred == null || preferred.isEmpty) return null;
+
+    for (final category in categories) {
+      final name = category.namaKategori.toLowerCase().trim();
+      if (name == preferred ||
+          name.contains(preferred) ||
+          preferred.contains(name)) {
+        return category;
+      }
+    }
+
+    return null;
   }
 
   Future<void> _pickDate() async {
@@ -92,14 +174,302 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     });
   }
 
-  Future<void> _submit() async {
-    final jumlah = _jumlahController.text.trim();
+  double? _parseRupiah(String raw) {
+    final onlyDigits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (onlyDigits.isEmpty) return null;
+    return double.tryParse(onlyDigits);
+  }
 
-    if (jumlah.isEmpty) {
+  Future<void> _processInitialReceiptImage(String imagePath) async {
+    await _processReceiptImage(
+      imagePath,
+      showSuccessPopup: false,
+    );
+
+    if (!mounted) return;
+
+    // Jika scan dibatalkan/gagal sebelum OCR memilih kategori, form tetap harus
+    // muncul dengan kategori default agar pengguna bisa mengisi manual.
+    if (_isLoadingCategories) {
+      await _loadCategories();
+    }
+  }
+
+  Future<void> _scanReceipt({bool showSuccessPopup = true}) async {
+    if (_isScanning || _isSubmitting) return;
+
+    try {
+      final pickedFile = await _imagePicker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 88,
+        maxWidth: 1600,
+      );
+
+      if (pickedFile == null) return;
+
+      await _processReceiptImage(
+        pickedFile.path,
+        showSuccessPopup: showSuccessPopup,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      await AppPopup.error(
+        context,
+        title: 'Scan Struk Gagal',
+        message: _cleanErrorMessage(error),
+      );
+    }
+  }
+
+  Future<void> _processReceiptImage(
+    String imagePath, {
+    bool showSuccessPopup = true,
+  }) async {
+    if (_isScanning || _isSubmitting) return;
+
+    try {
+      final imageFile = File(imagePath);
+      final fileSize = await imageFile.length();
+      if (fileSize > 4 * 1024 * 1024) {
+        if (!mounted) return;
+        await AppPopup.warning(
+          context,
+          title: 'Ukuran Foto Terlalu Besar',
+          message: 'Ukuran foto struk maksimal 4 MB.',
+        );
+        return;
+      }
+
+      if (!mounted) return;
+      setState(() => _isScanning = true);
+
+      final result = await ref.read(ocrRepositoryProvider).scan(imagePath);
+
+      if (!mounted) return;
+      await _applyOcrResult(result);
+
+      if (!mounted || !showSuccessPopup) return;
+      await AppPopup.success(
+        context,
+        title: 'Scan Berhasil',
+        message: 'Data struk berhasil dibaca dan dimasukkan ke form.',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final message = _cleanErrorMessage(error);
+      if (_isMultipleReceiptError(message)) {
+        await AppPopup.warning(
+          context,
+          title: 'Scan Struk Ditolak',
+          message: message,
+        );
+      } else {
+        await AppPopup.error(
+          context,
+          title: 'Scan Struk Gagal',
+          message: message,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isScanning = false);
+    }
+  }
+
+  Future<void> _applyOcrResult(OcrResult result) async {
+    final total = result.totalTransaksi;
+    final detectedDate = _parseOcrDate(result.tanggal);
+    final detectedNote = _buildOcrNote(result);
+
+    setState(() {
+      _selectedType = 'pengeluaran';
+      if (total > 0) {
+        _jumlahController.text = total.round().toString();
+      }
+      if (detectedDate != null) {
+        _selectedDate = detectedDate;
+      }
+      if (detectedNote.isNotEmpty) {
+        _catatanController.text = detectedNote;
+      }
+      _receiptPath = result.receiptPath;
+    });
+
+    await _loadCategories(preferredCategoryName: result.kategori);
+  }
+
+  String _buildOcrNote(OcrResult result) {
+    final buffer = StringBuffer();
+
+    final toko = result.namaToko?.trim();
+    if (toko != null && toko.isNotEmpty) {
+      buffer.write(toko);
+    }
+
+    if (result.items.isNotEmpty) {
+      final itemNames = result.items
+          .map((item) => item.namaBarang.trim())
+          .where((name) => name.isNotEmpty)
+          .take(3)
+          .join(', ');
+      if (itemNames.isNotEmpty) {
+        if (buffer.isNotEmpty) buffer.write(' - ');
+        buffer.write(itemNames);
+      }
+    }
+
+    return buffer.toString();
+  }
+
+  DateTime? _parseOcrDate(String? raw) {
+    var value = raw?.trim();
+    if (value == null || value.isEmpty) return null;
+
+    value = value
+        .replaceAll(',', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+    final isoCandidate = value.length == 16 ? '$value:00' : value;
+    final parsedIso = DateTime.tryParse(isoCandidate.replaceFirst(' ', 'T')) ??
+        DateTime.tryParse(isoCandidate);
+    if (parsedIso != null) return parsedIso;
+
+    final numericMatch = RegExp(
+      r'^(\d{1,4})[\-/\.](\d{1,2})[\-/\.](\d{1,4})(?:\s+(\d{1,2})[:\.](\d{1,2}))?',
+    ).firstMatch(value);
+
+    if (numericMatch != null) {
+      final first = int.tryParse(numericMatch.group(1) ?? '');
+      final second = int.tryParse(numericMatch.group(2) ?? '');
+      final third = int.tryParse(numericMatch.group(3) ?? '');
+      final hour = int.tryParse(numericMatch.group(4) ?? '') ?? 0;
+      final minute = int.tryParse(numericMatch.group(5) ?? '') ?? 0;
+
+      if (first != null && second != null && third != null) {
+        int year;
+        int month;
+        int day;
+
+        if ((numericMatch.group(1) ?? '').length == 4) {
+          year = first;
+          month = second;
+          day = third;
+        } else {
+          year = third < 100 ? 2000 + third : third;
+
+          if (first > 12) {
+            day = first;
+            month = second;
+          } else if (second > 12) {
+            month = first;
+            day = second;
+          } else {
+            day = first;
+            month = second;
+          }
+        }
+
+        final result = _safeDateTime(year, month, day, hour, minute);
+        if (result != null) return result;
+      }
+    }
+
+    final monthMatch = RegExp(
+      r'^(\d{1,2})\s+([A-Za-zÀ-ÿ]+)\s+(\d{2,4})(?:\s+(\d{1,2})[:\.](\d{1,2}))?',
+      caseSensitive: false,
+    ).firstMatch(value);
+
+    if (monthMatch != null) {
+      final day = int.tryParse(monthMatch.group(1) ?? '');
+      final month = _monthNumberFromText(monthMatch.group(2));
+      final rawYear = int.tryParse(monthMatch.group(3) ?? '');
+      final hour = int.tryParse(monthMatch.group(4) ?? '') ?? 0;
+      final minute = int.tryParse(monthMatch.group(5) ?? '') ?? 0;
+
+      if (day != null && month != null && rawYear != null) {
+        final year = rawYear < 100 ? 2000 + rawYear : rawYear;
+        final result = _safeDateTime(year, month, day, hour, minute);
+        if (result != null) return result;
+      }
+    }
+
+    return null;
+  }
+
+  DateTime? _safeDateTime(
+    int year,
+    int month,
+    int day, [
+    int hour = 0,
+    int minute = 0,
+  ]) {
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+
+    final date = DateTime(year, month, day, hour, minute);
+    if (date.year != year || date.month != month || date.day != day) {
+      return null;
+    }
+
+    return date;
+  }
+
+  int? _monthNumberFromText(String? rawMonth) {
+    final month = rawMonth?.toLowerCase().trim();
+    if (month == null || month.isEmpty) return null;
+
+    const aliases = {
+      'jan': 1,
+      'januari': 1,
+      'january': 1,
+      'feb': 2,
+      'februari': 2,
+      'february': 2,
+      'mar': 3,
+      'maret': 3,
+      'march': 3,
+      'apr': 4,
+      'april': 4,
+      'mei': 5,
+      'may': 5,
+      'jun': 6,
+      'juni': 6,
+      'june': 6,
+      'jul': 7,
+      'juli': 7,
+      'july': 7,
+      'agu': 8,
+      'agustus': 8,
+      'aug': 8,
+      'august': 8,
+      'sep': 9,
+      'sept': 9,
+      'september': 9,
+      'okt': 10,
+      'oktober': 10,
+      'oct': 10,
+      'october': 10,
+      'nov': 11,
+      'november': 11,
+      'des': 12,
+      'desember': 12,
+      'dec': 12,
+      'december': 12,
+    };
+
+    return aliases[month];
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting || _isScanning) return;
+
+    final jumlah = _parseRupiah(_jumlahController.text.trim());
+
+    if (jumlah == null || jumlah <= 0) {
       await AppPopup.warning(
         context,
-        title: 'Nominal Belum Diisi',
-        message: 'Silakan isi nominal transaksi terlebih dahulu.',
+        title: 'Nominal Belum Valid',
+        message: 'Silakan isi nominal transaksi dengan angka yang benar.',
       );
       return;
     }
@@ -108,176 +478,485 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
       await AppPopup.warning(
         context,
         title: 'Kategori Belum Dipilih',
-        message: 'Silakan pilih kategori transaksi terlebih dahulu.',
+        message: _canManageCategory
+            ? 'Silakan pilih kategori transaksi terlebih dahulu atau buat kategori dari menu Kategori.'
+            : 'Kategori belum tersedia. Hubungi sekretaris untuk menambahkan kategori terlebih dahulu.',
       );
       return;
     }
 
-    await AppPopup.success(
-      context,
-      title: 'Transaksi Disimpan',
-      message:
-          'Transaksi $_selectedType sebesar Rp $jumlah berhasil dibuat secara dummy.',
-    );
+    setState(() => _isSubmitting = true);
 
-    if (!mounted) return;
+    try {
+      await ref.read(transactionRepositoryProvider).store(
+            categoryId: _selectedCategory!.id,
+            jumlah: jumlah,
+            tanggalTransaksi: _formatDateTimeForApi(_selectedDate),
+            catatan: _catatanController.text.trim(),
+            receiptPath: _receiptPath,
+          );
+
+      ref.invalidate(cashbookDataProvider);
+
+      if (!mounted) return;
+
+      await AppPopup.success(
+        context,
+        title: 'Transaksi Disimpan',
+        message: 'Transaksi berhasil disimpan ke database.',
+      );
+
+      if (!mounted) return;
+      context.pop(true);
+    } catch (error) {
+      if (!mounted) return;
+
+      await AppPopup.error(
+        context,
+        title: 'Gagal Menyimpan Transaksi',
+        message: _cleanErrorMessage(error),
+      );
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _openCategoryPage() async {
     context.pop();
+    context.go('/category');
+  }
+
+
+  bool _isMultipleReceiptError(String message) {
+    final normalized = message.toLowerCase();
+    return normalized.contains('lebih dari 1 struk') ||
+        normalized.contains('lebih dari satu struk') ||
+        normalized.contains('hanya diperbolehkan scan 1 struk') ||
+        normalized.contains('satu struk saja');
+  }
+
+  String _cleanErrorMessage(Object? error) {
+    return (error?.toString() ?? 'Terjadi kesalahan.')
+        .replaceAll('Exception:', '')
+        .replaceAll('AppException:', '')
+        .replaceAll('ValidationException:', '')
+        .replaceAll('ForbiddenException:', '')
+        .replaceAll('UnauthorizedException:', '')
+        .trim();
   }
 
   @override
   Widget build(BuildContext context) {
-    final categories = _filteredCategories;
     final formattedDate = _formatDate(_selectedDate);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F8FF),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          onPressed: () => context.pop(),
-          icon: const Icon(
-            Icons.arrow_back_rounded,
-            color: AppColors.darkText,
-          ),
-        ),
-        title: const Text(
-          'Tambah Transaksi',
-          style: TextStyle(
-            color: AppColors.darkText,
-            fontWeight: FontWeight.w800,
+      backgroundColor: Colors.transparent,
+      resizeToAvoidBottomInset: true,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.symmetric(
+              horizontal: context.isCompactWidth ? 22 : 40,
+              vertical: 18,
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 430),
+              child: Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                child: Container(
+                  padding: EdgeInsets.fromLTRB(
+                    context.isSmallPhone ? 18 : 24,
+                    18,
+                    context.isSmallPhone ? 18 : 24,
+                    22,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.18),
+                        blurRadius: 24,
+                        offset: const Offset(0, 12),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Center(
+                              child: Text(
+                                'Tambah Transaksi',
+                                style: TextStyle(
+                                  color: AppColors.darkText,
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: (_isSubmitting || _isScanning)
+                                ? null
+                                : () => context.pop(false),
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: AppColors.darkText,
+                              size: 22,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      _ScanReceiptButton(
+                        isLoading: _isScanning,
+                        onTap: _scanReceipt,
+                      ),
+                      const SizedBox(height: 18),
+                      _TransactionTypeSwitch(
+                        selectedType: _selectedType,
+                        onChanged: (type) {
+                          if (type == _selectedType || _isSubmitting || _isScanning) {
+                            return;
+                          }
+                          setState(() {
+                            _selectedType = type;
+                            _isCategoryListOpen = false;
+                          });
+                          _loadCategories();
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      const _FormLabel('Jumlah'),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _jumlahController,
+                        enabled: !_isSubmitting && !_isScanning,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: _inputDecoration(
+                          hint: 'Nominal transaksi',
+                          prefixText: 'Rp ',
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          const Expanded(child: _FormLabel('Kategori')),
+                          if (_canManageCategory)
+                            TextButton.icon(
+                              onPressed: (_isSubmitting || _isScanning)
+                                  ? null
+                                  : _openCategoryPage,
+                              icon: const Icon(Icons.add_rounded, size: 16),
+                              label: const Text('Tambah Kategori'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: const Color(0xFF0EA65B),
+                                textStyle: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      _buildCategoryDropdown(),
+                      const SizedBox(height: 16),
+                      const _FormLabel('Tanggal'),
+                      const SizedBox(height: 8),
+                      InkWell(
+                        onTap: (_isSubmitting || _isScanning) ? null : _pickDate,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          height: 48,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEAF3FF),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  formattedDate,
+                                  style: const TextStyle(
+                                    color: AppColors.darkText,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const Icon(
+                                Icons.calendar_month_outlined,
+                                color: AppColors.softText,
+                                size: 18,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const _FormLabel('Catatan'),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _catatanController,
+                        enabled: !_isSubmitting && !_isScanning,
+                        minLines: context.isSmallPhone ? 3 : 4,
+                        maxLines: context.isSmallPhone ? 4 : 5,
+                        decoration: _inputDecoration(
+                          hint: 'Pembayaran cash',
+                        ),
+                      ),
+                      if (_receiptPath != null) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.receipt_long_rounded,
+                              color: AppColors.blue,
+                              size: 16,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Struk hasil scan sudah terlampir.',
+                                style: TextStyle(
+                                  color: AppColors.blue.withOpacity(0.92),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 24),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          SizedBox(
+                            height: 44,
+                            child: OutlinedButton(
+                              onPressed: (_isSubmitting || _isScanning)
+                                  ? null
+                                  : () => context.pop(false),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: AppColors.border),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: const Text(
+                                'Batal',
+                                style: TextStyle(
+                                  color: AppColors.darkText,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          SizedBox(
+                            height: 44,
+                            child: ElevatedButton(
+                              onPressed: (_isSubmitting || _isScanning) ? null : _submit,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.blue,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding: const EdgeInsets.symmetric(horizontal: 18),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: Text(
+                                _isSubmitting ? 'Menyimpan...' : 'Tambah Transaksi',
+                                style: const TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-        children: [
-          _TransactionTypeSwitch(
-            selectedType: _selectedType,
-            onChanged: (type) {
+    );
+  }
+
+  Widget _buildCategoryDropdown() {
+    if (_isLoadingCategories) {
+      return Container(
+        height: 48,
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEAF3FF),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: const Row(
+          children: [
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 12),
+            Text(
+              'Memuat kategori...',
+              style: TextStyle(
+                color: AppColors.softText,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_categories.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEAF3FF),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(
+              Icons.info_outline_rounded,
+              color: AppColors.blue,
+              size: 20,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                _canManageCategory
+                    ? 'Kategori $_selectedType belum tersedia. Buat kategori terlebih dahulu dari menu Kategori.'
+                    : 'Kategori $_selectedType belum tersedia. Hubungi sekretaris untuk menambahkan kategori.',
+                style: const TextStyle(
+                  color: AppColors.darkText,
+                  fontSize: 12,
+                  height: 1.45,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final selectedCategory = _selectedCategory;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          onTap: (_isSubmitting || _isScanning)
+              ? null
+              : () {
+                  setState(() {
+                    _isCategoryListOpen = !_isCategoryListOpen;
+                  });
+                },
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEAF3FF),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _isCategoryListOpen ? AppColors.blue : AppColors.border,
+                width: _isCategoryListOpen ? 1.4 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                if (selectedCategory != null) ...[
+                  Icon(
+                    _iconForCategory(selectedCategory),
+                    size: 18,
+                    color: _colorForCategory(selectedCategory),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: Text(
+                    selectedCategory?.namaKategori ?? 'Pilih kategori',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: selectedCategory == null
+                          ? AppColors.softText
+                          : AppColors.darkText,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                AnimatedRotation(
+                  turns: _isCategoryListOpen ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 160),
+                  child: const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: AppColors.darkText,
+                    size: 22,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        AnimatedCrossFade(
+          firstChild: const SizedBox.shrink(),
+          secondChild: _CategoryInlineList(
+            categories: _categories,
+            selectedId: _selectedCategory?.id,
+            iconBuilder: _iconForCategory,
+            colorBuilder: _colorForCategory,
+            onSelected: (category) {
               setState(() {
-                _selectedType = type;
-                _selectedCategory = null;
+                _selectedCategory = category;
+                _isCategoryListOpen = false;
               });
             },
           ),
-          const SizedBox(height: 22),
-          const _FormLabel('Jumlah'),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _jumlahController,
-            keyboardType: TextInputType.number,
-            decoration: _inputDecoration(
-              hint: 'Nominal transaksi',
-              prefixText: 'Rp ',
-            ),
-          ),
-          const SizedBox(height: 18),
-          const _FormLabel('Kategori'),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            value: _selectedCategory,
-            items: categories.map((category) {
-              return DropdownMenuItem<String>(
-                value: category.id,
-                child: Row(
-                  children: [
-                    Icon(
-                      category.icon,
-                      size: 18,
-                      color: AppColors.blue,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        category.name,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }).toList(),
-            onChanged: (value) {
-              setState(() => _selectedCategory = value);
-            },
-            decoration: _inputDecoration(
-              hint: '-- Pilih Kategori --',
-            ),
-          ),
-          const SizedBox(height: 18),
-          const _FormLabel('Tanggal & Waktu'),
-          const SizedBox(height: 8),
-          InkWell(
-            onTap: _pickDate,
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              height: 54,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEAF3FF),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      formattedDate,
-                      style: const TextStyle(
-                        color: AppColors.darkText,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const Icon(
-                    Icons.calendar_month_outlined,
-                    color: AppColors.softText,
-                    size: 20,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          const _FormLabel('Catatan'),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _catatanController,
-            minLines: 4,
-            maxLines: 5,
-            decoration: _inputDecoration(
-              hint: 'Contoh: pembayaran cash',
-            ),
-          ),
-          const SizedBox(height: 28),
-          _GradientSubmitButton(
-            text: 'Tambah Transaksi',
-            onPressed: _submit,
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 48,
-            width: double.infinity,
-            child: OutlinedButton(
-              onPressed: () => context.pop(),
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: AppColors.border),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(24),
-                ),
-              ),
-              child: const Text(
-                'Batal',
-                style: TextStyle(
-                  color: AppColors.darkText,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+          crossFadeState: _isCategoryListOpen
+              ? CrossFadeState.showSecond
+              : CrossFadeState.showFirst,
+          duration: const Duration(milliseconds: 160),
+        ),
+      ],
+    );
+  }
+
+  Color _colorForCategory(CategoryModel category) {
+    return category.isPemasukan ? AppColors.blue : const Color(0xFF0EA65B);
+  }
+
+  IconData _iconForCategory(CategoryModel category) {
+    // Pakai catalog ikon yang sama dengan page Kategori, Buku Kas, dan Dashboard.
+    // Fallback dibuat netral agar tidak muncul panah atas/bawah jika user tidak memilih ikon panah.
+    return CategoryIconCatalog.resolveIcon(
+      category.ikon,
+      fallback: Icons.sell_outlined,
     );
   }
 
@@ -295,19 +974,19 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
       filled: true,
       fillColor: const Color(0xFFEAF3FF),
       contentPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 15,
+        horizontal: 14,
+        vertical: 13,
       ),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: AppColors.border),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: AppColors.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(
           color: AppColors.blue,
           width: 1.5,
@@ -318,31 +997,176 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
 
   String _formatDate(DateTime date) {
     final day = date.day.toString().padLeft(2, '0');
-    final month = _monthName(date.month);
+    final month = date.month.toString().padLeft(2, '0');
     final year = date.year.toString();
-    final hour = date.hour.toString().padLeft(2, '0');
-    final minute = date.minute.toString().padLeft(2, '0');
 
-    return '$day $month $year, $hour:$minute';
+    return '$month/$day/$year';
   }
 
-  String _monthName(int month) {
-    const months = [
-      'Januari',
-      'Februari',
-      'Maret',
-      'April',
-      'Mei',
-      'Juni',
-      'Juli',
-      'Agustus',
-      'September',
-      'Oktober',
-      'November',
-      'Desember',
-    ];
+  String _formatDateTimeForApi(DateTime date) {
+    final year = date.year.toString().padLeft(4, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    final hour = date.hour.toString().padLeft(2, '0');
+    final minute = date.minute.toString().padLeft(2, '0');
+    final second = date.second.toString().padLeft(2, '0');
 
-    return months[month - 1];
+    return '$year-$month-$day $hour:$minute:$second';
+  }
+}
+
+
+class _CategoryInlineList extends StatelessWidget {
+  final List<CategoryModel> categories;
+  final int? selectedId;
+  final IconData Function(CategoryModel category) iconBuilder;
+  final Color Function(CategoryModel category) colorBuilder;
+  final ValueChanged<CategoryModel> onSelected;
+
+  const _CategoryInlineList({
+    required this.categories,
+    required this.selectedId,
+    required this.iconBuilder,
+    required this.colorBuilder,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = categories.length > 4 ? 184.0 : null;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 6),
+      constraints: BoxConstraints(
+        maxHeight: maxHeight ?? double.infinity,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE0EBF7)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: ListView.separated(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          itemCount: categories.length,
+          separatorBuilder: (_, __) => const Divider(
+            height: 1,
+            thickness: 0.5,
+            color: Color(0xFFE8F1FB),
+          ),
+          itemBuilder: (context, index) {
+            final category = categories[index];
+            final isSelected = category.id == selectedId;
+            final color = colorBuilder(category);
+
+            return Material(
+              color: isSelected ? const Color(0xFFEAF3FF) : Colors.white,
+              child: InkWell(
+                onTap: () => onSelected(category),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 11,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        iconBuilder(category),
+                        color: color,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          category.namaKategori,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.darkText,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (isSelected)
+                        Icon(
+                          Icons.check_rounded,
+                          color: color,
+                          size: 18,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ScanReceiptButton extends StatelessWidget {
+  final bool isLoading;
+  final VoidCallback onTap;
+
+  const _ScanReceiptButton({
+    required this.isLoading,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: isLoading ? null : onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.blue, width: 1.2),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (isLoading) ...[
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ] else ...[
+              const Icon(
+                Icons.photo_camera_rounded,
+                size: 16,
+                color: AppColors.blue,
+              ),
+            ],
+            const SizedBox(width: 8),
+            Text(
+              isLoading ? 'Memindai struk...' : 'Scan Struk Otomatis (AI)',
+              style: const TextStyle(
+                color: AppColors.blue,
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -358,25 +1182,27 @@ class _TransactionTypeSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 48,
+      height: 42,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: const Color(0xFFEAF3FF),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
-          _SwitchItem(
-            label: 'Pengeluaran',
-            value: 'pengeluaran',
-            selectedType: selectedType,
-            onChanged: onChanged,
+          Expanded(
+            child: _TypeTab(
+              label: 'Pengeluaran',
+              isActive: selectedType == 'pengeluaran',
+              onTap: () => onChanged('pengeluaran'),
+            ),
           ),
-          _SwitchItem(
-            label: 'Pemasukan',
-            value: 'pemasukan',
-            selectedType: selectedType,
-            onChanged: onChanged,
+          Expanded(
+            child: _TypeTab(
+              label: 'Pemasukan',
+              isActive: selectedType == 'pemasukan',
+              onTap: () => onChanged('pemasukan'),
+            ),
           ),
         ],
       ),
@@ -384,40 +1210,32 @@ class _TransactionTypeSwitch extends StatelessWidget {
   }
 }
 
-class _SwitchItem extends StatelessWidget {
+class _TypeTab extends StatelessWidget {
   final String label;
-  final String value;
-  final String selectedType;
-  final ValueChanged<String> onChanged;
+  final bool isActive;
+  final VoidCallback onTap;
 
-  const _SwitchItem({
+  const _TypeTab({
     required this.label,
-    required this.value,
-    required this.selectedType,
-    required this.onChanged,
+    required this.isActive,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isSelected = value == selectedType;
-
-    return Expanded(
+    return Material(
+      color: isActive ? Colors.white : Colors.transparent,
+      borderRadius: BorderRadius.circular(9),
       child: InkWell(
-        onTap: () => onChanged(value),
-        borderRadius: BorderRadius.circular(12),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: isSelected ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(9),
+        child: Center(
           child: Text(
             label,
             style: TextStyle(
-              color: isSelected ? AppColors.blue : AppColors.darkText,
+              color: isActive ? AppColors.blue : AppColors.darkText,
+              fontSize: 12,
               fontWeight: FontWeight.w800,
-              fontSize: 13,
             ),
           ),
         ),
@@ -442,66 +1260,4 @@ class _FormLabel extends StatelessWidget {
       ),
     );
   }
-}
-
-class _GradientSubmitButton extends StatelessWidget {
-  final String text;
-  final VoidCallback onPressed;
-
-  const _GradientSubmitButton({
-    required this.text,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      width: double.infinity,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: AppColors.primaryGradient,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.blue.withOpacity(0.22),
-              blurRadius: 14,
-              offset: const Offset(0, 7),
-            ),
-          ],
-        ),
-        child: ElevatedButton(
-          onPressed: onPressed,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.transparent,
-            shadowColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-          ),
-          child: Text(
-            text,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DummyCategory {
-  final String id;
-  final String name;
-  final String type;
-  final IconData icon;
-
-  const _DummyCategory({
-    required this.id,
-    required this.name,
-    required this.type,
-    required this.icon,
-  });
 }

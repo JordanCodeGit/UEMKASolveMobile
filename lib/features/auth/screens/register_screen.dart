@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '/core/constants/app_colors.dart';
 import '/core/widgets/app_popup.dart';
@@ -312,12 +313,10 @@ class _GoogleButton extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const SizedBox(
+            SvgPicture.asset(
+              'assets/icons/google.svg',
               width: 22,
               height: 22,
-              child: CustomPaint(
-                painter: _GoogleLogoPainter(),
-              ),
             ),
             const SizedBox(width: 12),
             Text(
@@ -333,64 +332,4 @@ class _GoogleButton extends StatelessWidget {
       ),
     );
   }
-}
-
-class _GoogleLogoPainter extends CustomPainter {
-  const _GoogleLogoPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final strokeWidth = size.width * 0.16;
-    final rect = Rect.fromLTWH(
-      strokeWidth,
-      strokeWidth,
-      size.width - strokeWidth * 2,
-      size.height - strokeWidth * 2,
-    );
-
-    final bluePaint = Paint()
-      ..color = const Color(0xFF4285F4)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
-
-    final redPaint = Paint()
-      ..color = const Color(0xFFEA4335)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
-
-    final yellowPaint = Paint()
-      ..color = const Color(0xFFFBBC05)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
-
-    final greenPaint = Paint()
-      ..color = const Color(0xFF34A853)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawArc(rect, -0.15, 1.35, false, bluePaint);
-    canvas.drawArc(rect, 1.20, 1.15, false, greenPaint);
-    canvas.drawArc(rect, 2.35, 1.05, false, yellowPaint);
-    canvas.drawArc(rect, 3.40, 1.25, false, redPaint);
-
-    final linePaint = Paint()
-      ..color = const Color(0xFF4285F4)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
-
-    final centerY = size.height * 0.52;
-    canvas.drawLine(
-      Offset(size.width * 0.55, centerY),
-      Offset(size.width * 0.90, centerY),
-      linePaint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

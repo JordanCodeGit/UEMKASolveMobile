@@ -17,11 +17,13 @@ class CategoryModel {
 
   factory CategoryModel.fromJson(Map<String, dynamic> json) {
     return CategoryModel(
-      id: json['id'],
-      businessId: json['business_id'],
-      namaKategori: json['nama_kategori'] ?? '',
-      tipe: json['tipe'] ?? '',
-      ikon: json['ikon'],
+      id: int.tryParse(json['id']?.toString() ?? '') ?? 0,
+      // Pada response transaksi, backend hanya mengirim category:id,nama_kategori,tipe,ikon.
+      // Karena itu business_id bisa tidak ada. Gunakan 0 agar parsing tidak error.
+      businessId: int.tryParse(json['business_id']?.toString() ?? '') ?? 0,
+      namaKategori: json['nama_kategori']?.toString() ?? '',
+      tipe: json['tipe']?.toString() ?? '',
+      ikon: json['ikon']?.toString(),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../constants/app_colors.dart';
+import '../utils/responsive.dart';
 
 class GradientButton extends StatelessWidget {
   final String text;
@@ -18,23 +19,27 @@ class GradientButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final height = context.isSmallPhone ? 50.0 : 52.0;
+    final radius = BorderRadius.circular(height / 2);
+
     if (isOutlined) {
       return SizedBox(
         width: double.infinity,
-        height: 48,
+        height: height,
         child: OutlinedButton(
           onPressed: isLoading ? null : onPressed,
           style: OutlinedButton.styleFrom(
-            side: const BorderSide(color: AppColors.blue),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
+            side: const BorderSide(color: AppColors.blue, width: 1.3),
+            shape: RoundedRectangleBorder(borderRadius: radius),
           ),
           child: Text(
             text,
-            style: const TextStyle(
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
               color: AppColors.blue,
-              fontWeight: FontWeight.w700,
+              fontSize: context.font(14),
+              fontWeight: FontWeight.w800,
             ),
           ),
         ),
@@ -43,11 +48,11 @@ class GradientButton extends StatelessWidget {
 
     return SizedBox(
       width: double.infinity,
-      height: 48,
+      height: height,
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: AppColors.primaryGradient,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: radius,
         ),
         child: ElevatedButton(
           onPressed: isLoading ? null : onPressed,
@@ -55,9 +60,7 @@ class GradientButton extends StatelessWidget {
             backgroundColor: Colors.transparent,
             disabledBackgroundColor: Colors.transparent,
             shadowColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: radius),
           ),
           child: isLoading
               ? const SizedBox(
@@ -70,9 +73,12 @@ class GradientButton extends StatelessWidget {
                 )
               : Text(
                   text,
-                  style: const TextStyle(
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
                     color: Colors.white,
-                    fontWeight: FontWeight.w700,
+                    fontSize: context.font(14),
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
         ),

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/models/auth_session.dart';
@@ -29,6 +30,61 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         remember: remember,
       );
     });
+  }
+
+  Future<void> setupBusiness({
+    required String namaUsaha,
+    File? logoFile,
+  }) async {
+    final currentSession = state.valueOrNull;
+
+    if (currentSession == null) {
+      state = AsyncError(
+        Exception('Session tidak ditemukan. Silakan login ulang.'),
+        StackTrace.current,
+      );
+      return;
+    }
+
+    try {
+      final updatedSession = await _authRepository.setupBusiness(
+        namaUsaha: namaUsaha,
+        logoFile: logoFile,
+        currentSession: currentSession,
+      );
+
+      state = AsyncData(updatedSession);
+    } catch (e, stackTrace) {
+      state = AsyncError(e, stackTrace);
+    }
+  }
+
+
+  Future<void> updateBusinessProfile({
+    required String namaUsaha,
+    File? logoFile,
+  }) async {
+    final currentSession = state.valueOrNull;
+
+    if (currentSession == null) {
+      state = AsyncError(
+        Exception('Session tidak ditemukan. Silakan login ulang.'),
+        StackTrace.current,
+      );
+      return;
+    }
+
+    try {
+      final updatedSession = await _authRepository.updateBusinessProfile(
+        namaUsaha: namaUsaha,
+        logoFile: logoFile,
+        currentSession: currentSession,
+      );
+
+      state = AsyncData(updatedSession);
+    } catch (e, stackTrace) {
+      state = AsyncError(e, stackTrace);
+    }
   }
 
   Future<void> googleLogin({
@@ -96,21 +152,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     });
   }
 
-  Future<void> logout() async {
-    state = const AsyncLoading();
-
-    state = await AsyncValue.guard(() async {
-      await _authRepository.logout();
-      return null;
-    });
-  }
-
-  Future<void> clearSession() async {
-    await _authRepository.clearSession();
-    state = const AsyncData(null);
-  }
-
-  Future<void> setRole(String role) async {
+  Future<void> updateProfile({
+    required String name,
+    required String email,
+  }) async {
     final currentSession = state.valueOrNull;
 
     if (currentSession == null) {
@@ -124,10 +169,53 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     state = const AsyncLoading();
 
     state = await AsyncValue.guard(() async {
-      return _authRepository.setRole(
-        role: role,
+      return _authRepository.updateProfile(
+        name: name,
+        email: email,
         currentSession: currentSession,
       );
     });
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String password,
+    required String passwordConfirmation,
+  }) async {
+    final currentSession = state.valueOrNull;
+
+    if (currentSession == null) {
+      state = AsyncError(
+        Exception('Session tidak ditemukan. Silakan login ulang.'),
+        StackTrace.current,
+      );
+      return;
+    }
+
+    state = const AsyncLoading();
+
+    state = await AsyncValue.guard(() async {
+      await _authRepository.changePassword(
+        currentPassword: currentPassword,
+        password: password,
+        passwordConfirmation: passwordConfirmation,
+      );
+
+      return currentSession;
+    });
+  }
+
+  Future<void> logout() async {
+    state = const AsyncLoading();
+
+    state = await AsyncValue.guard(() async {
+      await _authRepository.logout();
+      return null;
+    });
+  }
+
+  Future<void> clearSession() async {
+    await _authRepository.clearSession();
+    state = const AsyncData(null);
   }
 }
