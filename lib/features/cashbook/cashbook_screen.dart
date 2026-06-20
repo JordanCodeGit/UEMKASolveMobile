@@ -954,6 +954,8 @@ Future<void> _showSekretarisCashbookFilterDialog(BuildContext context, WidgetRef
     selectedCategoryId = null;
   }
 
+  if (!context.mounted) return;
+
   await showDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -1006,7 +1008,7 @@ Future<void> _showSekretarisCashbookFilterDialog(BuildContext context, WidgetRef
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppColors.danger.withOpacity(0.08),
+                        color: AppColors.danger.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Text(
@@ -1172,7 +1174,7 @@ Future<void> _showCashbookPeriodPicker(
               borderRadius: BorderRadius.circular(16),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.08),
+                  color: Colors.black.withValues(alpha: 0.08),
                   blurRadius: 18,
                   offset: const Offset(0, 8),
                 ),
@@ -1293,7 +1295,7 @@ Future<DateTime?> _showCashbookMonthPicker(
                   borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.08),
+                      color: Colors.black.withValues(alpha: 0.08),
                       blurRadius: 18,
                       offset: const Offset(0, 8),
                     ),
@@ -1479,7 +1481,7 @@ Future<DateTime?> _showCashbookDatePicker(
                   borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.08),
+                      color: Colors.black.withValues(alpha: 0.08),
                       blurRadius: 18,
                       offset: const Offset(0, 8),
                     ),
@@ -1810,7 +1812,7 @@ class _CashbookPeriodOption extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
         decoration: BoxDecoration(
-          color: selected ? AppColors.blue.withOpacity(0.08) : Colors.transparent,
+          color: selected ? AppColors.blue.withValues(alpha: 0.08) : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Text(
@@ -2310,7 +2312,7 @@ class _PreviewSummaryCard extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -2628,7 +2630,7 @@ class _PreviewTransactionTable extends StatelessWidget {
                           width: 22,
                           height: 22,
                           decoration: BoxDecoration(
-                            color: iconColor.withOpacity(0.12),
+                            color: iconColor.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(7),
                           ),
                           child: _categoryIconWidget(
@@ -2912,7 +2914,7 @@ class _PreviewLineChartPainter extends CustomPainter {
       ..lineTo(points.first.dx, topPadding + chartHeight)
       ..close();
     final fillPaint = Paint()
-      ..color = color.withOpacity(fillOpacity)
+      ..color = color.withValues(alpha: fillOpacity)
       ..style = PaintingStyle.fill;
 
     canvas.drawPath(fillPath, fillPaint);
@@ -3149,7 +3151,7 @@ class _BalanceCard extends StatelessWidget {
         border: Border.all(color: const Color(0xFFDDEBFF), width: 1),
         boxShadow: [
           BoxShadow(
-            color: AppColors.blue.withOpacity(0.12),
+            color: AppColors.blue.withValues(alpha: 0.12),
             blurRadius: 16,
             offset: const Offset(0, 6),
           ),
@@ -3503,10 +3505,10 @@ class _CashbookDeleteSelectionBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.danger.withOpacity(0.18)),
+        border: Border.all(color: AppColors.danger.withValues(alpha: 0.18)),
         boxShadow: [
           BoxShadow(
-            color: AppColors.danger.withOpacity(0.08),
+            color: AppColors.danger.withValues(alpha: 0.08),
             blurRadius: 14,
             offset: const Offset(0, 5),
           ),
@@ -3642,7 +3644,7 @@ class _DeleteTransactionsConfirmDialogState extends State<_DeleteTransactionsCon
               width: 64,
               height: 64,
               decoration: BoxDecoration(
-                color: AppColors.danger.withOpacity(0.12),
+                color: AppColors.danger.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
               child: const Icon(
@@ -3707,9 +3709,9 @@ class _DeleteTransactionsConfirmDialogState extends State<_DeleteTransactionsCon
                           : null,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.danger,
-                        disabledBackgroundColor: AppColors.danger.withOpacity(0.35),
+                        disabledBackgroundColor: AppColors.danger.withValues(alpha: 0.35),
                         foregroundColor: Colors.white,
-                        disabledForegroundColor: Colors.white.withOpacity(0.75),
+                        disabledForegroundColor: Colors.white.withValues(alpha: 0.75),
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(24),
@@ -3809,7 +3811,7 @@ class _TransactionDateGroup extends StatelessWidget {
               border: Border.all(color: const Color(0xFFE4EFFD)),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.blue.withOpacity(0.08),
+                  color: AppColors.blue.withValues(alpha: 0.08),
                   blurRadius: 14,
                   offset: const Offset(0, 5),
                 ),
@@ -3897,10 +3899,10 @@ class _CashbookTransactionTile extends StatelessWidget {
             duration: const Duration(milliseconds: 180),
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
             decoration: BoxDecoration(
-              color: isSelected ? AppColors.blue.withOpacity(0.08) : Colors.transparent,
+              color: isSelected ? AppColors.blue.withValues(alpha: 0.08) : Colors.transparent,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: isSelected ? AppColors.blue.withOpacity(0.35) : Colors.transparent,
+                color: isSelected ? AppColors.blue.withValues(alpha: 0.35) : Colors.transparent,
                 width: 1,
               ),
             ),
@@ -3920,7 +3922,7 @@ class _CashbookTransactionTile extends StatelessWidget {
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(
-                    color: iconColor.withOpacity(0.12),
+                    color: iconColor.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(11),
                   ),
                   child: _categoryIconWidget(
@@ -4019,7 +4021,7 @@ class _StatusPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.10),
+        color: color.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(99),
       ),
       child: Text(
@@ -4408,7 +4410,7 @@ class _StatusDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DropdownButtonFormField<String>(
-      value: _normalizeStatus(value),
+      initialValue: _normalizeStatus(value),
       decoration: InputDecoration(
         filled: true,
         fillColor: Colors.white,
@@ -4602,7 +4604,7 @@ class _SmallSquareButton extends StatelessWidget {
       color: backgroundColor,
       borderRadius: BorderRadius.circular(12),
       elevation: backgroundColor == Colors.white ? 2 : 0,
-      shadowColor: AppColors.blue.withOpacity(0.16),
+      shadowColor: AppColors.blue.withValues(alpha: 0.16),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
@@ -4658,7 +4660,7 @@ class _ErrorCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.danger.withOpacity(0.25)),
+        border: Border.all(color: AppColors.danger.withValues(alpha: 0.25)),
       ),
       child: Text(
         message,

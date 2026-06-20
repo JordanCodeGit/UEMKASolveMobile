@@ -774,7 +774,7 @@ class _ProfileHeader extends StatelessWidget {
             borderRadius: BorderRadius.circular(9),
             boxShadow: [
               BoxShadow(
-                color: AppColors.blue.withOpacity(0.16),
+                color: AppColors.blue.withValues(alpha: 0.16),
                 blurRadius: 14,
                 offset: const Offset(0, 6),
               ),
@@ -793,7 +793,7 @@ class _ProfileHeader extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.08),
+                      color: Colors.black.withValues(alpha: 0.08),
                       blurRadius: 12,
                       offset: const Offset(0, 5),
                     ),
@@ -1069,7 +1069,7 @@ class _GradientActionButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(24),
           boxShadow: [
             BoxShadow(
-              color: AppColors.blue.withOpacity(0.22),
+              color: AppColors.blue.withValues(alpha: 0.22),
               blurRadius: 14,
               offset: const Offset(0, 7),
             ),

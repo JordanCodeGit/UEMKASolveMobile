@@ -322,15 +322,15 @@ class _CreateTransactionMenu extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.92),
+                  color: Colors.white.withValues(alpha: 0.92),
                   borderRadius: BorderRadius.circular(26),
                   border: Border.all(
-                    color: AppColors.blue.withOpacity(0.36),
+                    color: AppColors.blue.withValues(alpha: 0.36),
                     width: 1.4,
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.blue.withOpacity(0.18),
+                      color: AppColors.blue.withValues(alpha: 0.18),
                       blurRadius: 22,
                       offset: const Offset(0, 10),
                     ),
@@ -394,7 +394,7 @@ class _CreateMenuButton extends StatelessWidget {
             border: isPrimary
                 ? null
                 : Border.all(
-                    color: AppColors.blue.withOpacity(0.38),
+                    color: AppColors.blue.withValues(alpha: 0.38),
                     width: 1.2,
                   ),
           ),
@@ -682,13 +682,13 @@ class _BottomGlow extends StatelessWidget {
           borderRadius: BorderRadius.circular(30),
           boxShadow: [
             BoxShadow(
-              color: AppColors.blue.withOpacity(0.42),
+              color: AppColors.blue.withValues(alpha: 0.42),
               blurRadius: 28,
               spreadRadius: 2,
               offset: const Offset(0, 8),
             ),
             BoxShadow(
-              color: AppColors.teal.withOpacity(0.34),
+              color: AppColors.teal.withValues(alpha: 0.34),
               blurRadius: 32,
               spreadRadius: 2,
               offset: const Offset(0, 4),
@@ -730,15 +730,15 @@ class _FloatingPlusButton extends StatelessWidget {
               width: context.isSmallPhone ? 56 : 62,
               height: context.isSmallPhone ? 56 : 62,
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.92),
+                color: Colors.white.withValues(alpha: 0.92),
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: Colors.white.withOpacity(0.85),
+                  color: Colors.white.withValues(alpha: 0.85),
                   width: 1.4,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.10),
+                    color: Colors.black.withValues(alpha: 0.10),
                     blurRadius: 10,
                     offset: const Offset(0, 4),
                   ),
@@ -797,8 +797,8 @@ class _NavIconButton extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(30),
-        splashColor: Colors.white.withOpacity(0.10),
-        highlightColor: Colors.white.withOpacity(0.06),
+        splashColor: Colors.white.withValues(alpha: 0.10),
+        highlightColor: Colors.white.withValues(alpha: 0.06),
         child: SizedBox(
           height: 56,
           child: Column(
@@ -813,7 +813,7 @@ class _NavIconButton extends StatelessWidget {
                   boxShadow: isActive
                       ? [
                           BoxShadow(
-                            color: Colors.white.withOpacity(0.45),
+                            color: Colors.white.withValues(alpha: 0.45),
                             blurRadius: 16,
                             spreadRadius: 1,
                           ),
@@ -843,7 +843,7 @@ class _NavIconButton extends StatelessWidget {
                   boxShadow: isActive
                       ? [
                           BoxShadow(
-                            color: Colors.white.withOpacity(0.75),
+                            color: Colors.white.withValues(alpha: 0.75),
                             blurRadius: 10,
                             spreadRadius: 1,
                           ),
@@ -863,25 +863,25 @@ BoxDecoration _glassNavDecoration() {
   return BoxDecoration(
     gradient: LinearGradient(
       colors: [
-        AppColors.blue.withOpacity(0.90),
-        AppColors.teal.withOpacity(0.86),
+        AppColors.blue.withValues(alpha: 0.90),
+        AppColors.teal.withValues(alpha: 0.86),
       ],
       begin: Alignment.centerLeft,
       end: Alignment.centerRight,
     ),
     borderRadius: BorderRadius.circular(30),
     border: Border.all(
-      color: Colors.white.withOpacity(0.34),
+      color: Colors.white.withValues(alpha: 0.34),
       width: 1.2,
     ),
     boxShadow: [
       BoxShadow(
-        color: Colors.white.withOpacity(0.16),
+        color: Colors.white.withValues(alpha: 0.16),
         blurRadius: 8,
         offset: const Offset(0, -1),
       ),
       BoxShadow(
-        color: Colors.black.withOpacity(0.10),
+        color: Colors.black.withValues(alpha: 0.10),
         blurRadius: 16,
         offset: const Offset(0, 8),
       ),

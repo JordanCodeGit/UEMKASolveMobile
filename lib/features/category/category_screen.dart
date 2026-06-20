@@ -144,7 +144,7 @@ class CategoryScreen extends ConsumerWidget {
                   width: 70,
                   height: 70,
                   decoration: BoxDecoration(
-                    color: AppColors.danger.withOpacity(0.10),
+                    color: AppColors.danger.withValues(alpha: 0.10),
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(
@@ -262,7 +262,7 @@ class _HeaderCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: AppColors.blue.withOpacity(0.08),
+            color: AppColors.blue.withValues(alpha: 0.08),
             blurRadius: 18,
             offset: const Offset(0, 8),
           ),
@@ -289,7 +289,7 @@ class _HeaderCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(14),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.blue.withOpacity(0.18),
+                    color: AppColors.blue.withValues(alpha: 0.18),
                     blurRadius: 12,
                     offset: const Offset(0, 6),
                   ),
@@ -345,7 +345,7 @@ class _CategoryBoard extends StatelessWidget {
         border: Border.all(color: const Color(0xFFE4EEF8)),
         boxShadow: [
           BoxShadow(
-            color: AppColors.blue.withOpacity(0.08),
+            color: AppColors.blue.withValues(alpha: 0.08),
             blurRadius: 18,
             offset: const Offset(0, 8),
           ),
@@ -430,7 +430,7 @@ class _CategorySection extends StatelessWidget {
             child: Text(
               'Belum ada kategori.',
               style: TextStyle(
-                color: AppColors.darkText.withOpacity(0.72),
+                color: AppColors.darkText.withValues(alpha: 0.72),
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
@@ -484,7 +484,7 @@ class _CategoryTile extends StatelessWidget {
         border: Border.all(color: const Color(0xFFE3EFFA)),
         boxShadow: [
           BoxShadow(
-            color: AppColors.blue.withOpacity(0.08),
+            color: AppColors.blue.withValues(alpha: 0.08),
             blurRadius: 12,
             offset: const Offset(0, 5),
           ),
@@ -496,7 +496,7 @@ class _CategoryTile extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: color.withOpacity(0.13),
+              color: color.withValues(alpha: 0.13),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
@@ -945,7 +945,7 @@ class _ErrorCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.danger.withOpacity(0.18)),
+        border: Border.all(color: AppColors.danger.withValues(alpha: 0.18)),
       ),
       child: Column(
         children: [

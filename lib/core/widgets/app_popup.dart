@@ -52,7 +52,7 @@ class AppPopup {
                     width: iconSize,
                     height: iconSize,
                     decoration: BoxDecoration(
-                      color: config.color.withOpacity(0.12),
+                      color: config.color.withValues(alpha: 0.12),
                       shape: BoxShape.circle,
                     ),
                     child: Icon(

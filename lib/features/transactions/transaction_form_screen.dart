@@ -577,7 +577,7 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
                     borderRadius: BorderRadius.circular(18),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.18),
+                        color: Colors.black.withValues(alpha: 0.18),
                         blurRadius: 24,
                         offset: const Offset(0, 12),
                       ),
@@ -729,7 +729,7 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
                               child: Text(
                                 'Struk hasil scan sudah terlampir.',
                                 style: TextStyle(
-                                  color: AppColors.blue.withOpacity(0.92),
+                                  color: AppColors.blue.withValues(alpha: 0.92),
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -1047,7 +1047,7 @@ class _CategoryInlineList extends StatelessWidget {
         border: Border.all(color: const Color(0xFFE0EBF7)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 18,
             offset: const Offset(0, 8),
           ),

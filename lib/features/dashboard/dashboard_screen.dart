@@ -726,7 +726,7 @@ class _SetupBusinessPopupState extends ConsumerState<_SetupBusinessPopup> {
     return PopScope(
       canPop: false,
       child: Material(
-        color: Colors.black.withOpacity(0.35),
+        color: Colors.black.withValues(alpha: 0.35),
         child: AnimatedPadding(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
@@ -743,7 +743,7 @@ class _SetupBusinessPopupState extends ConsumerState<_SetupBusinessPopup> {
                     borderRadius: BorderRadius.circular(28),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.14),
+                        color: Colors.black.withValues(alpha: 0.14),
                         blurRadius: 32,
                         offset: const Offset(0, 18),
                       ),
@@ -762,7 +762,7 @@ class _SetupBusinessPopupState extends ConsumerState<_SetupBusinessPopup> {
                             borderRadius: BorderRadius.circular(22),
                             boxShadow: [
                               BoxShadow(
-                                color: AppColors.blue.withOpacity(0.24),
+                                color: AppColors.blue.withValues(alpha: 0.24),
                                 blurRadius: 18,
                                 offset: const Offset(0, 8),
                               ),
@@ -949,7 +949,7 @@ class _SetupBusinessPopupState extends ConsumerState<_SetupBusinessPopup> {
                                     width: 24,
                                     height: 24,
                                     decoration: BoxDecoration(
-                                      color: Colors.black.withOpacity(0.55),
+                                      color: Colors.black.withValues(alpha: 0.55),
                                       shape: BoxShape.circle,
                                     ),
                                     child: const Icon(
@@ -969,10 +969,10 @@ class _SetupBusinessPopupState extends ConsumerState<_SetupBusinessPopup> {
                             width: double.infinity,
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: AppColors.danger.withOpacity(0.10),
+                              color: AppColors.danger.withValues(alpha: 0.10),
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color: AppColors.danger.withOpacity(0.25),
+                                color: AppColors.danger.withValues(alpha: 0.25),
                               ),
                             ),
                             child: Text(
@@ -996,7 +996,7 @@ class _SetupBusinessPopupState extends ConsumerState<_SetupBusinessPopup> {
                               borderRadius: BorderRadius.circular(999),
                               boxShadow: [
                                 BoxShadow(
-                                  color: AppColors.blue.withOpacity(0.22),
+                                  color: AppColors.blue.withValues(alpha: 0.22),
                                   blurRadius: 14,
                                   offset: const Offset(0, 7),
                                 ),
@@ -1271,7 +1271,7 @@ Future<void> _showChartPeriodPicker(
               borderRadius: BorderRadius.circular(14),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.08),
+                  color: Colors.black.withValues(alpha: 0.08),
                   blurRadius: 18,
                   offset: const Offset(0, 8),
                 ),
@@ -1394,7 +1394,7 @@ Future<DateTime?> _showMonthPickerSheet(
                   borderRadius: BorderRadius.circular(14),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.08),
+                      color: Colors.black.withValues(alpha: 0.08),
                       blurRadius: 18,
                       offset: const Offset(0, 8),
                     ),
@@ -1877,7 +1877,7 @@ class _DashboardSummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.06),
+            color: Colors.black.withValues(alpha: 0.06),
             blurRadius: 14,
             offset: const Offset(0, 5),
           ),
@@ -1963,7 +1963,7 @@ class _SectionCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 16,
             offset: const Offset(0, 5),
           ),
@@ -2218,7 +2218,7 @@ class _TransactionItem extends StatelessWidget {
       children: [
         CircleAvatar(
           radius: 18,
-          backgroundColor: iconColor.withOpacity(0.12),
+          backgroundColor: iconColor.withValues(alpha: 0.12),
           child: _categoryIconWidget(
             transaction,
             size: 18,
@@ -2401,10 +2401,10 @@ class _SectionInlineError extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.danger.withOpacity(0.06),
+        color: AppColors.danger.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: AppColors.danger.withOpacity(0.18),
+          color: AppColors.danger.withValues(alpha: 0.18),
         ),
       ),
       child: Text(
@@ -2652,7 +2652,7 @@ class _LineChartPainter extends CustomPainter {
         ..close();
 
       final fillPaint = Paint()
-        ..color = color.withOpacity(0.16)
+        ..color = color.withValues(alpha: 0.16)
         ..style = PaintingStyle.fill;
 
       canvas.drawPath(fillPath, fillPaint);

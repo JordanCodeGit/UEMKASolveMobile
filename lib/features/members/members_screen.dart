@@ -59,7 +59,7 @@ class MembersScreen extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(20),
                       boxShadow: [
                         BoxShadow(
-                          color: AppColors.blue.withOpacity(0.20),
+                          color: AppColors.blue.withValues(alpha: 0.20),
                           blurRadius: 14,
                           offset: const Offset(0, 6),
                         ),
@@ -102,7 +102,7 @@ class MembersScreen extends ConsumerWidget {
                   border: Border.all(color: const Color(0xFFDCEEFF)),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.blue.withOpacity(0.08),
+                      color: AppColors.blue.withValues(alpha: 0.08),
                       blurRadius: 22,
                       offset: const Offset(0, 10),
                     ),
@@ -314,7 +314,7 @@ class _MemberTile extends StatelessWidget {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: color.withOpacity(0.12),
+              color: color.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
@@ -394,7 +394,7 @@ class _InviteMemberDialogState extends ConsumerState<_InviteMemberDialog> {
   }
 
   Future<void> _submit() async {
-    String _cleanErrorMessage(Object error) {
+    String cleanErrorMessage(Object error) {
       final raw = error.toString();
 
       return raw
@@ -452,7 +452,7 @@ class _InviteMemberDialogState extends ConsumerState<_InviteMemberDialog> {
       await AppPopup.error(
         context,
         title: 'Gagal Mengundang',
-        message: _cleanErrorMessage(e),
+        message: cleanErrorMessage(e),
       );
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -516,7 +516,7 @@ class _InviteMemberDialogState extends ConsumerState<_InviteMemberDialog> {
               ),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
-                value: _role,
+                initialValue: _role,
                 decoration: _inputDecoration('Pilih kategori'),
                 items: const [
                   DropdownMenuItem(value: 'sekretaris', child: Text('Sekretaris')),

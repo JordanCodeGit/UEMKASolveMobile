@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +10,7 @@ import '/features/auth/screens/login_screen.dart';
 import '/features/auth/screens/register_screen.dart';
 import '/features/auth/screens/verify_email_screen.dart';
 import '/features/transactions/transaction_form_screen.dart';
+import '/features/splash/splash_screen.dart';
 
 final _routerRefreshProvider = Provider<_RouterRefreshNotifier>((ref) {
   return _RouterRefreshNotifier(ref);
@@ -20,13 +20,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = ref.watch(_routerRefreshProvider);
 
   return GoRouter(
-    initialLocation: '/loading',
+    initialLocation: '/splash',
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
       final authState = ref.read(authControllerProvider);
       final session = authState.valueOrNull;
       final location = state.matchedLocation;
 
+      final isSplashRoute = location == '/splash';
       final isLoadingRoute = location == '/loading';
 
       final isAuthRoute = location == '/login' ||
@@ -41,11 +42,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // jangan paksa pindah ke /loading kalau sedang berada di halaman auth.
       // Ini mencegah RegisterScreen terpental sebelum context.go('/verify-email').
       if (authState.isLoading) {
-        if (isAuthRoute) return null;
+        if (isSplashRoute || isAuthRoute) return null;
         return isLoadingRoute ? null : '/loading';
       }
 
       if (isLoggedIn) {
+        if (isSplashRoute) return null;
+
         final role = (session.user.role ?? '').toLowerCase().trim();
         final isSekretaris = role == 'sekretaris';
 
@@ -65,6 +68,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       }
 
       if (!isLoggedIn) {
+        if (isSplashRoute) {
+          return null;
+        }
+
         if (isLoadingRoute) {
           return '/login';
         }
@@ -79,6 +86,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
+      GoRoute(
+        path: '/splash',
+        builder: (context, state) => const SplashScreen(),
+      ),
       GoRoute(
         path: '/loading',
         builder: (context, state) => const _LoadingScreen(),
@@ -145,7 +156,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             key: state.pageKey,
             opaque: false,
             barrierDismissible: true,
-            barrierColor: Colors.black.withOpacity(0.58),
+            barrierColor: Colors.black.withValues(alpha: 0.58),
             child: TransactionFormScreen(
               initialScan: initialScan,
               initialReceiptPath: initialReceiptPath,
