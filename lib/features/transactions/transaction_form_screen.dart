@@ -12,6 +12,7 @@ import '/core/utils/responsive.dart';
 import '/core/utils/category_icon_mapper.dart';
 import '/data/models/category_model.dart';
 import '/data/models/ocr_result_model.dart';
+import '/data/models/transaction_model.dart';
 import '/data/repositories/category_repository.dart';
 import '/data/repositories/ocr_repository.dart';
 import '/data/repositories/transaction_repository.dart';
@@ -21,11 +22,13 @@ import '/features/cashbook/cashbook_screen.dart';
 class TransactionFormScreen extends ConsumerStatefulWidget {
   final bool initialScan;
   final String? initialReceiptPath;
+  final TransactionModel? initialTransaction;
 
   const TransactionFormScreen({
     super.key,
     this.initialScan = false,
     this.initialReceiptPath,
+    this.initialTransaction,
   });
 
   @override
@@ -50,9 +53,36 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
   bool _isCategoryListOpen = false;
   List<CategoryModel> _categories = [];
 
+  bool get _isEditMode => widget.initialTransaction != null;
+
+  bool get _showBendaharaNote {
+    final transaction = widget.initialTransaction;
+    if (transaction == null) return false;
+    final isFlagged = transaction.status.toLowerCase().trim() == 'flagged';
+    return isFlagged && transaction.auditNote?.trim().isNotEmpty == true;
+  }
+
+  String _amountInput(double value) {
+    if (value % 1 == 0) return value.toInt().toString();
+    return value.toStringAsFixed(0);
+  }
+
   @override
   void initState() {
     super.initState();
+
+    final transaction = widget.initialTransaction;
+    if (transaction != null) {
+      _selectedType = transaction.isPemasukan ? 'pemasukan' : 'pengeluaran';
+      _jumlahController.text = _amountInput(transaction.jumlah);
+      _catatanController.text = transaction.catatan?.trim() ?? '';
+      _selectedDate = transaction.tanggalTransaksi;
+      _receiptPath = transaction.receiptPath?.trim().isNotEmpty == true
+          ? transaction.receiptPath!.trim()
+          : null;
+      _loadCategories(preferredCategoryName: transaction.category?.namaKategori);
+      return;
+    }
 
     final initialReceiptPath = widget.initialReceiptPath?.trim();
     if (initialReceiptPath != null && initialReceiptPath.isNotEmpty) {
@@ -100,10 +130,15 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
 
       if (!mounted) return;
 
-      final preferred = _findPreferredCategory(
+      final preferredById = _findPreferredCategoryById(
         categories: result,
-        preferredName: preferredCategoryName,
+        preferredId: widget.initialTransaction?.categoryId,
       );
+      final preferred = preferredById ??
+          _findPreferredCategory(
+            categories: result,
+            preferredName: preferredCategoryName,
+          );
 
       setState(() {
         _categories = result;
@@ -126,6 +161,19 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
         message: _cleanErrorMessage(error),
       );
     }
+  }
+
+  CategoryModel? _findPreferredCategoryById({
+    required List<CategoryModel> categories,
+    int? preferredId,
+  }) {
+    if (preferredId == null || preferredId <= 0) return null;
+
+    for (final category in categories) {
+      if (category.id == preferredId) return category;
+    }
+
+    return null;
   }
 
   CategoryModel? _findPreferredCategory({
@@ -488,13 +536,38 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
     setState(() => _isSubmitting = true);
 
     try {
-      await ref.read(transactionRepositoryProvider).store(
-            categoryId: _selectedCategory!.id,
-            jumlah: jumlah,
-            tanggalTransaksi: _formatDateTimeForApi(_selectedDate),
-            catatan: _catatanController.text.trim(),
-            receiptPath: _receiptPath,
-          );
+      final transaction = widget.initialTransaction;
+      final repo = ref.read(transactionRepositoryProvider);
+      final isEditMode = transaction != null;
+
+      if (isEditMode) {
+        await repo.update(
+          transaction.id,
+          categoryId: _selectedCategory!.id,
+          jumlah: jumlah,
+          tanggalTransaksi: _formatDateTimeForApi(_selectedDate),
+          catatan: _catatanController.text.trim(),
+          receiptPath: _receiptPath,
+        );
+
+        if (transaction.status.toLowerCase().trim() == 'flagged') {
+          try {
+            await repo.updateStatus(transaction.id, status: 'pending');
+          } catch (_) {
+            // Jika backend tidak mengizinkan bendahara mengubah status,
+            // perubahan data transaksi tetap disimpan. Status akan mengikuti
+            // aturan backend yang sedang aktif.
+          }
+        }
+      } else {
+        await repo.store(
+          categoryId: _selectedCategory!.id,
+          jumlah: jumlah,
+          tanggalTransaksi: _formatDateTimeForApi(_selectedDate),
+          catatan: _catatanController.text.trim(),
+          receiptPath: _receiptPath,
+        );
+      }
 
       ref.invalidate(cashbookDataProvider);
 
@@ -502,8 +575,10 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
 
       await AppPopup.success(
         context,
-        title: 'Transaksi Disimpan',
-        message: 'Transaksi berhasil disimpan ke database.',
+        title: isEditMode ? 'Transaksi Diperbarui' : 'Transaksi Disimpan',
+        message: isEditMode
+            ? 'Transaksi berhasil diperbarui.'
+            : 'Transaksi berhasil disimpan ke database.',
       );
 
       if (!mounted) return;
@@ -589,11 +664,11 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
                     children: [
                       Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Center(
                               child: Text(
-                                'Tambah Transaksi',
-                                style: TextStyle(
+                                _isEditMode ? 'Edit Transaksi' : 'Tambah Transaksi',
+                                style: const TextStyle(
                                   color: AppColors.darkText,
                                   fontSize: 19,
                                   fontWeight: FontWeight.w900,
@@ -613,12 +688,15 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      _ScanReceiptButton(
-                        isLoading: _isScanning,
-                        onTap: _scanReceipt,
-                      ),
-                      const SizedBox(height: 18),
+                      if (!_isEditMode) ...[
+                        const SizedBox(height: 10),
+                        _ScanReceiptButton(
+                          isLoading: _isScanning,
+                          onTap: _scanReceipt,
+                        ),
+                        const SizedBox(height: 18),
+                      ] else
+                        const SizedBox(height: 10),
                       _TransactionTypeSwitch(
                         selectedType: _selectedType,
                         onChanged: (type) {
@@ -715,6 +793,42 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
                           hint: 'Pembayaran cash',
                         ),
                       ),
+                      if (_showBendaharaNote) ...[
+                        const SizedBox(height: 16),
+                        const _FormLabel('Catatan untuk Bendahara'),
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 13,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF7E8),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFFFDDA4)),
+                          ),
+                          child: Text(
+                            widget.initialTransaction!.auditNote!.trim(),
+                            style: const TextStyle(
+                              color: AppColors.darkText,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Catatan ini hanya tampil saat transaksi berstatus flagged. Setelah transaksi diperbaiki dan tersimpan, status akan mengikuti data terbaru dari server.',
+                          style: TextStyle(
+                            color: AppColors.softText,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
                       if (_receiptPath != null) ...[
                         const SizedBox(height: 10),
                         Row(
@@ -778,7 +892,11 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
                                 ),
                               ),
                               child: Text(
-                                _isSubmitting ? 'Menyimpan...' : 'Tambah Transaksi',
+                                _isSubmitting
+                                    ? 'Menyimpan...'
+                                    : _isEditMode
+                                        ? 'Simpan Perubahan'
+                                        : 'Tambah Transaksi',
                                 style: const TextStyle(fontWeight: FontWeight.w800),
                               ),
                             ),

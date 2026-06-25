@@ -141,8 +141,7 @@ class TransactionRepository {
       ApiConstants.transactionStatus(id),
       body: {
         'status': status,
-        if (auditNote != null && auditNote.trim().isNotEmpty)
-          'audit_note': auditNote.trim(),
+        if (auditNote != null) 'audit_note': auditNote.trim(),
       },
     );
 

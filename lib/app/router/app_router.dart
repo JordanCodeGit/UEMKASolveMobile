@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '/core/constants/app_colors.dart';
 import '/core/widgets/main_shell.dart';
+import '/data/models/transaction_model.dart';
 import '/features/auth/controllers/auth_controller.dart';
 import '/features/auth/screens/forgot_password_screen.dart';
 import '/features/auth/screens/login_screen.dart';
@@ -149,7 +150,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               : extra is Map
                   ? extra['initialReceiptPath'] as String?
                   : null;
-          final initialScan =
+          final initialTransaction = extra is Map
+              ? extra['transaction'] as TransactionModel?
+              : null;
+          final initialScan = initialTransaction == null &&
               initialReceiptPath == null && state.uri.queryParameters['scan'] == '1';
 
           return CustomTransitionPage<void>(
@@ -160,6 +164,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             child: TransactionFormScreen(
               initialScan: initialScan,
               initialReceiptPath: initialReceiptPath,
+              initialTransaction: initialTransaction,
             ),
             transitionsBuilder: (context, animation, secondaryAnimation, child) {
               final curved = CurvedAnimation(

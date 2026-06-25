@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:uemkasolve_mobile/core/constants/app_colors.dart';
@@ -317,8 +316,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         .trim();
   }
 
-  void _backToHome() {
-    context.go('/home');
+  bool _isOwnerRole(String? role) {
+    final normalized = role?.toLowerCase().trim();
+    if (normalized == null || normalized.isEmpty) return true;
+    return normalized == 'owner' ||
+        normalized == 'admin' ||
+        normalized == 'pemilik';
   }
 
   @override
@@ -335,6 +338,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final businessName = user?.business?.namaUsaha.trim() ?? '';
     final businessLogoUrl = _resolveBusinessLogoUrl(user?.business?.logo);
     final isGoogleAccount = user?.isGoogleAccount ?? false;
+    final role = user?.role;
+    final canManageBusinessProfile = _isOwnerRole(role);
+    final effectiveTab = canManageBusinessProfile ? _selectedTab : 1;
+    final activeProfileTab = canManageBusinessProfile ? _selectedTab : 1;
 
     _syncUserData(
       name: userName,
@@ -348,32 +355,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 10, 24, 118),
           children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: IconButton(
-                onPressed: _backToHome,
-                icon: const Icon(
-                  Icons.arrow_back_rounded,
-                  color: AppColors.darkText,
-                  size: 28,
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
             _ProfileHeader(
               userName: userName,
               userEmail: userEmail,
               businessLogoUrl: businessLogoUrl,
+              selectedLogoFile: _selectedLogoFile,
             ),
             const SizedBox(height: 124),
             _ProfileTabs(
-              selectedTab: _selectedTab,
+              selectedTab: activeProfileTab,
+              showBusinessProfile: canManageBusinessProfile,
               onChanged: (index) {
+                if (!canManageBusinessProfile) return;
                 setState(() => _selectedTab = index);
               },
             ),
             const SizedBox(height: 24),
-            if (_selectedTab == 0)
+            if (effectiveTab == 0)
               _buildBusinessProfile(businessLogoUrl: businessLogoUrl)
             else
               _buildAccountProfile(isGoogleAccount: isGoogleAccount),
@@ -413,51 +411,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         const SizedBox(height: 20),
         const _ProfileLabel(text: 'Logo Usaha'),
         const SizedBox(height: 8),
-        InkWell(
-          onTap: _isSavingBusiness ? null : _pickLogo,
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 13,
-            ),
-            decoration: BoxDecoration(
-              color: AppColors.inputBg,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.image_outlined,
-                  color: AppColors.blue,
-                  size: 22,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _selectedLogoName ?? 'Pilih logo usaha',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: _selectedLogoName == null
-                          ? AppColors.softText
-                          : AppColors.darkText,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Icon(
-                  Icons.upload_file_rounded,
-                  color: AppColors.softText,
-                  size: 20,
-                ),
-              ],
-            ),
-          ),
+        _LogoFilePicker(
+          fileName: _selectedLogoName,
+          isDisabled: _isSavingBusiness,
+          onChooseFile: _pickLogo,
         ),
         const SizedBox(height: 6),
         const Text(
@@ -468,6 +425,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             fontWeight: FontWeight.w500,
           ),
         ),
+        if (_selectedLogoFile != null) ...[
+          const SizedBox(height: 14),
+          _SelectedLogoPreview(
+            logoFile: _selectedLogoFile!,
+            fileName: _selectedLogoName ?? 'Logo baru',
+            onRemove: _isSavingBusiness
+                ? null
+                : () {
+                    setState(() {
+                      _selectedLogoFile = null;
+                      _selectedLogoName = null;
+                    });
+                  },
+          ),
+        ],
         const SizedBox(height: 26),
         _GradientActionButton(
           text: 'Simpan Perubahan',
@@ -507,6 +479,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           hintText: 'Email',
           keyboardType: TextInputType.emailAddress,
           prefixIcon: Icons.email_outlined,
+          readOnly: true,
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Email hanya ditampilkan dan tidak dapat diubah melalui aplikasi mobile.',
+          style: TextStyle(
+            color: AppColors.softText,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w500,
+          ),
         ),
         if (isGoogleAccount) ...[
           const SizedBox(height: 18),
@@ -663,12 +645,14 @@ String? _resolveBusinessLogoUrl(String? logo) {
 
 class _BusinessLogoImage extends StatelessWidget {
   final String? logoUrl;
+  final File? previewFile;
   final double width;
   final double height;
   final BoxFit fit;
 
   const _BusinessLogoImage({
     required this.logoUrl,
+    this.previewFile,
     required this.width,
     required this.height,
     required this.fit,
@@ -676,6 +660,22 @@ class _BusinessLogoImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final file = previewFile;
+
+    if (file != null) {
+      return Image.file(
+        file,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (_, __, ___) => _DefaultBusinessLogo(
+          width: width,
+          height: height,
+          fit: fit,
+        ),
+      );
+    }
+
     final url = logoUrl;
 
     if (url != null && url.isNotEmpty) {
@@ -749,15 +749,206 @@ class _DefaultBusinessLogo extends StatelessWidget {
   }
 }
 
+
+class _LogoFilePicker extends StatelessWidget {
+  final String? fileName;
+  final bool isDisabled;
+  final VoidCallback onChooseFile;
+
+  const _LogoFilePicker({
+    required this.fileName,
+    required this.isDisabled,
+    required this.onChooseFile,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasFile = fileName != null && fileName!.trim().isNotEmpty;
+
+    return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(minHeight: 66),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: AppColors.primaryGradient,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.blue.withValues(alpha: 0.16),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                onTap: isDisabled ? null : onChooseFile,
+                borderRadius: BorderRadius.circular(12),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Text(
+                    'Choose File',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              hasFile ? fileName! : 'No file chosen',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: hasFile ? AppColors.darkText : AppColors.softText,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SelectedLogoPreview extends StatelessWidget {
+  final File logoFile;
+  final String fileName;
+  final VoidCallback? onRemove;
+
+  const _SelectedLogoPreview({
+    required this.logoFile,
+    required this.fileName,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                width: 92,
+                height: 92,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: AppColors.inputBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Image.file(
+                  logoFile,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const Icon(
+                    Icons.broken_image_outlined,
+                    color: AppColors.softText,
+                    size: 34,
+                  ),
+                ),
+              ),
+              Positioned(
+                top: -8,
+                right: -8,
+                child: Material(
+                  color: AppColors.danger,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    onTap: onRemove,
+                    customBorder: const CircleBorder(),
+                    child: const SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: Icon(
+                        Icons.close_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Preview',
+                  style: TextStyle(
+                    color: AppColors.darkText,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  fileName,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.softText,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ProfileHeader extends StatelessWidget {
   final String userName;
   final String userEmail;
   final String? businessLogoUrl;
+  final File? selectedLogoFile;
 
   const _ProfileHeader({
     required this.userName,
     required this.userEmail,
     required this.businessLogoUrl,
+    required this.selectedLogoFile,
   });
 
   @override
@@ -801,6 +992,7 @@ class _ProfileHeader extends StatelessWidget {
                 ),
                 child: _BusinessLogoImage(
                   logoUrl: businessLogoUrl,
+                  previewFile: selectedLogoFile,
                   width: 78,
                   height: 78,
                   fit: BoxFit.cover,
@@ -836,11 +1028,13 @@ class _ProfileHeader extends StatelessWidget {
 
 class _ProfileTabs extends StatelessWidget {
   final int selectedTab;
+  final bool showBusinessProfile;
   final ValueChanged<int> onChanged;
 
   const _ProfileTabs({
     required this.selectedTab,
     required this.onChanged,
+    this.showBusinessProfile = true,
   });
 
   @override
@@ -854,19 +1048,20 @@ class _ProfileTabs extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Expanded(
-            child: _TabButton(
-              label: 'Profil Usaha',
-              icon: Icons.storefront_rounded,
-              isActive: selectedTab == 0,
-              onTap: () => onChanged(0),
+          if (showBusinessProfile)
+            Expanded(
+              child: _TabButton(
+                label: 'Profil Usaha',
+                icon: Icons.storefront_rounded,
+                isActive: selectedTab == 0,
+                onTap: () => onChanged(0),
+              ),
             ),
-          ),
           Expanded(
             child: _TabButton(
               label: 'Profil Akun',
               icon: Icons.manage_accounts_rounded,
-              isActive: selectedTab == 1,
+              isActive: !showBusinessProfile || selectedTab == 1,
               onTap: () => onChanged(1),
             ),
           ),
@@ -980,6 +1175,7 @@ class _ProfileTextField extends StatelessWidget {
   final String hintText;
   final TextInputType? keyboardType;
   final bool obscureText;
+  final bool readOnly;
   final IconData? prefixIcon;
   final Widget? suffixIcon;
 
@@ -988,6 +1184,7 @@ class _ProfileTextField extends StatelessWidget {
     required this.hintText,
     this.keyboardType,
     this.obscureText = false,
+    this.readOnly = false,
     this.prefixIcon,
     this.suffixIcon,
   });
@@ -998,6 +1195,7 @@ class _ProfileTextField extends StatelessWidget {
       controller: controller,
       keyboardType: keyboardType,
       obscureText: obscureText,
+      readOnly: readOnly,
       style: const TextStyle(
         color: AppColors.darkText,
         fontSize: 13,
@@ -1018,7 +1216,7 @@ class _ProfileTextField extends StatelessWidget {
               ),
         suffixIcon: suffixIcon,
         filled: true,
-        fillColor: AppColors.inputBg,
+        fillColor: readOnly ? const Color(0xFFEAF3FF) : AppColors.inputBg,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 14,

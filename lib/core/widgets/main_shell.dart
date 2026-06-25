@@ -7,8 +7,10 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '/core/constants/app_colors.dart';
+import '/core/network/network_status_service.dart';
 import '/core/utils/responsive.dart';
 import '/core/widgets/app_popup.dart';
+import '/core/widgets/no_internet_view.dart';
 import '/features/auth/controllers/auth_controller.dart';
 import '/features/cashbook/cashbook_screen.dart';
 import '/features/category/category_screen.dart';
@@ -84,7 +86,6 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (_currentIndex == 0) return;
 
     setState(() => _currentIndex = 0);
-    context.go('/home');
   }
 
   void _goToCashbook() {
@@ -95,7 +96,6 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (_currentIndex == targetIndex) return;
 
     setState(() => _currentIndex = targetIndex);
-    context.go('/cashbook');
   }
 
   Future<void> _openManualTransaction() async {
@@ -150,12 +150,6 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (_currentIndex == targetIndex) return;
 
     setState(() => _currentIndex = targetIndex);
-
-    if (isSekretaris) {
-      context.go('/category');
-    } else {
-      context.go('/members');
-    }
   }
 
   void _goToSettings() {
@@ -169,13 +163,13 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (_currentIndex == targetIndex) return;
 
     setState(() => _currentIndex = targetIndex);
-    context.go('/settings');
   }
 
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(authControllerProvider).valueOrNull;
     final role = session?.user.role;
+    final networkStatus = ref.watch(networkStatusProvider);
     final isOwner = _isOwnerRole(role);
     final isSekretaris = _isSekretarisRole(role);
     final pages = isOwner
@@ -199,6 +193,9 @@ class _MainShellState extends ConsumerState<MainShell> {
 
     final safeIndex = min(_currentIndex, pages.length - 1);
     final isBendahara = !isOwner && !isSekretaris;
+    final profileIndex = isSekretaris ? 2 : (isOwner ? 3 : 2);
+    final isProfilePage = safeIndex == profileIndex;
+    final showNoInternetOverlay = networkStatus.isOffline && !isProfilePage;
     final showBendaharaCreateButton = isBendahara && safeIndex == 0;
 
     return Scaffold(
@@ -206,9 +203,9 @@ class _MainShellState extends ConsumerState<MainShell> {
       body: Stack(
         children: [
           Positioned.fill(
-            child: _AnimatedFadePageSwitcher(
+            child: _PersistentIndexedPages(
               index: safeIndex,
-              child: pages[safeIndex],
+              pages: pages,
             ),
           ),
           if (showBendaharaCreateButton)
@@ -221,6 +218,10 @@ class _MainShellState extends ConsumerState<MainShell> {
                 onManualTap: _openManualTransaction,
                 onOcrTap: _openScanReceipt,
               ),
+            ),
+          if (showNoInternetOverlay)
+            const Positioned.fill(
+              child: NoInternetView(),
             ),
         ],
       ),
@@ -262,32 +263,26 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 }
 
-class _AnimatedFadePageSwitcher extends StatelessWidget {
+class _PersistentIndexedPages extends StatelessWidget {
   final int index;
-  final Widget child;
+  final List<Widget> pages;
 
-  const _AnimatedFadePageSwitcher({
+  const _PersistentIndexedPages({
     required this.index,
-    required this.child,
+    required this.pages,
   });
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 300),
-      reverseDuration: const Duration(milliseconds: 300),
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeIn,
-      transitionBuilder: (widget, animation) {
-        return FadeTransition(
-          opacity: animation,
-          child: widget,
-        );
-      },
-      child: KeyedSubtree(
-        key: ValueKey<int>(index),
-        child: child,
-      ),
+    return IndexedStack(
+      index: index,
+      children: [
+        for (var i = 0; i < pages.length; i++)
+          TickerMode(
+            enabled: i == index,
+            child: pages[i],
+          ),
+      ],
     );
   }
 }

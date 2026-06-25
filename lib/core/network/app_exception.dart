@@ -2,11 +2,13 @@ class AppException implements Exception {
   final String message;
   final int? statusCode;
   final dynamic errors;
+  final bool isNoInternet;
 
   const AppException(
     this.message, {
     this.statusCode,
     this.errors,
+    this.isNoInternet = false,
   });
 
   factory AppException.unauthorized(String message) {
@@ -23,6 +25,14 @@ class AppException implements Exception {
 
   factory AppException.server(String message) {
     return AppException(message, statusCode: 500);
+  }
+
+
+  factory AppException.noInternet() {
+    return const AppException(
+      'No Internet',
+      isNoInternet: true,
+    );
   }
 
   factory AppException.unknown(String message, {int? statusCode}) {

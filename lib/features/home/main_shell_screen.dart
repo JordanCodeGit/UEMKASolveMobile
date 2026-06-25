@@ -84,7 +84,6 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (_currentIndex == 0) return;
 
     setState(() => _currentIndex = 0);
-    context.go('/home');
   }
 
   void _goToCashbook() {
@@ -95,7 +94,6 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (_currentIndex == targetIndex) return;
 
     setState(() => _currentIndex = targetIndex);
-    context.go('/cashbook');
   }
 
   Future<void> _openManualTransaction() async {
@@ -150,12 +148,6 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (_currentIndex == targetIndex) return;
 
     setState(() => _currentIndex = targetIndex);
-
-    if (isSekretaris) {
-      context.go('/category');
-    } else {
-      context.go('/members');
-    }
   }
 
   void _goToSettings() {
@@ -169,7 +161,6 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (_currentIndex == targetIndex) return;
 
     setState(() => _currentIndex = targetIndex);
-    context.go('/settings');
   }
 
   @override
@@ -206,9 +197,9 @@ class _MainShellState extends ConsumerState<MainShell> {
       body: Stack(
         children: [
           Positioned.fill(
-            child: _AnimatedFadePageSwitcher(
+            child: _PersistentIndexedPages(
               index: safeIndex,
-              child: pages[safeIndex],
+              pages: pages,
             ),
           ),
           if (showBendaharaCreateButton)
@@ -262,32 +253,26 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 }
 
-class _AnimatedFadePageSwitcher extends StatelessWidget {
+class _PersistentIndexedPages extends StatelessWidget {
   final int index;
-  final Widget child;
+  final List<Widget> pages;
 
-  const _AnimatedFadePageSwitcher({
+  const _PersistentIndexedPages({
     required this.index,
-    required this.child,
+    required this.pages,
   });
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 300),
-      reverseDuration: const Duration(milliseconds: 300),
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeIn,
-      transitionBuilder: (widget, animation) {
-        return FadeTransition(
-          opacity: animation,
-          child: widget,
-        );
-      },
-      child: KeyedSubtree(
-        key: ValueKey<int>(index),
-        child: child,
-      ),
+    return IndexedStack(
+      index: index,
+      children: [
+        for (var i = 0; i < pages.length; i++)
+          TickerMode(
+            enabled: i == index,
+            child: pages[i],
+          ),
+      ],
     );
   }
 }

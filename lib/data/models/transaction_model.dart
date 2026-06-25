@@ -41,7 +41,9 @@ class TransactionModel {
           DateTime.now(),
       status: json['status']?.toString() ?? 'pending',
       receiptPath: json['receipt_path']?.toString() ?? json['receipt_url']?.toString(),
-      auditNote: json['audit_note']?.toString(),
+      auditNote: json['audit_note']?.toString() ??
+          json['catatan_audit']?.toString() ??
+          json['catatan_bendahara']?.toString(),
       category: json['category'] != null
           ? CategoryModel.fromJson(Map<String, dynamic>.from(json['category']))
           : null,

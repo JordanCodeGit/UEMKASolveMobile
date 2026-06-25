@@ -8,6 +8,7 @@ enum AppPopupType {
   error,
   warning,
   info,
+  noInternet,
 }
 
 class AppPopup {
@@ -18,7 +19,13 @@ class AppPopup {
     AppPopupType type = AppPopupType.info,
     String buttonText = 'OK',
   }) async {
-    final config = _getConfig(type);
+    final isNoInternet = _isNoInternetMessage(message) || _isNoInternetMessage(title);
+    final effectiveType = isNoInternet ? AppPopupType.noInternet : type;
+    final effectiveTitle = isNoInternet ? 'No Internet' : title;
+    final effectiveMessage = isNoInternet ? '' : message;
+    final config = _getConfig(effectiveType);
+    final cleanedMessage = _cleanMessage(effectiveMessage);
+    final showMessage = cleanedMessage.isNotEmpty;
 
     await showDialog<void>(
       context: context,
@@ -63,7 +70,7 @@ class AppPopup {
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    title,
+                    effectiveTitle,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: AppColors.darkText,
@@ -71,33 +78,36 @@ class AppPopup {
                       fontWeight: FontWeight.w900,
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Text(
-                        _cleanMessage(message),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppColors.softText,
-                          fontSize: context.font(14),
-                          height: 1.5,
-                          fontWeight: FontWeight.w600,
+                  if (showMessage) ...[
+                    const SizedBox(height: 10),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Text(
+                          cleanedMessage,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: AppColors.softText,
+                            fontSize: context.font(14),
+                            height: 1.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 24),
+                  ],
+                  SizedBox(height: showMessage ? 24 : 28),
                   SizedBox(
                     width: double.infinity,
                     height: 50,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        gradient: type == AppPopupType.success ||
-                                type == AppPopupType.info
+                        gradient: effectiveType == AppPopupType.success ||
+                                effectiveType == AppPopupType.info
                             ? AppColors.primaryGradient
                             : null,
-                        color: type == AppPopupType.error ||
-                                type == AppPopupType.warning
+                        color: effectiveType == AppPopupType.error ||
+                                effectiveType == AppPopupType.warning ||
+                                effectiveType == AppPopupType.noInternet
                             ? config.color
                             : null,
                         borderRadius: BorderRadius.circular(26),
@@ -176,6 +186,31 @@ class AppPopup {
     );
   }
 
+
+  static Future<void> noInternet(
+    BuildContext context, {
+    String buttonText = 'OK',
+  }) {
+    return show(
+      context,
+      title: 'No Internet',
+      message: '',
+      type: AppPopupType.noInternet,
+      buttonText: buttonText,
+    );
+  }
+
+  static bool _isNoInternetMessage(String value) {
+    final normalized = value.toLowerCase().replaceAll('-', ' ').trim();
+    return normalized == 'no internet' ||
+        normalized.contains('no internet') ||
+        normalized.contains('tidak ada internet') ||
+        normalized.contains('tidak terhubung internet') ||
+        normalized.contains('koneksi internet') ||
+        normalized.contains('connection timeout') ||
+        normalized.contains('connection error');
+  }
+
   static String _cleanMessage(String message) {
     return message
         .replaceFirst('Exception: ', '')
@@ -204,6 +239,11 @@ class AppPopup {
         return const _PopupConfig(
           icon: Icons.info_outline_rounded,
           color: AppColors.blue,
+        );
+      case AppPopupType.noInternet:
+        return const _PopupConfig(
+          icon: Icons.signal_wifi_connected_no_internet_4_rounded,
+          color: AppColors.danger,
         );
     }
   }

@@ -2,7 +2,9 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/models/auth_session.dart';
+import '../../../core/services/push_notification_service.dart';
 import '../../../data/repositories/auth_repository.dart';
+import '../../../data/repositories/notification_repository.dart';
 
 final authControllerProvider =
     AsyncNotifierProvider<AuthController, AuthSession?>(AuthController.new);
@@ -24,11 +26,16 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     state = const AsyncLoading();
 
     state = await AsyncValue.guard(() async {
-      return _authRepository.login(
+      final session = await _authRepository.login(
         email: email,
         password: password,
         remember: remember,
       );
+
+      await ref.read(notificationRepositoryProvider).recordLoginNotification(session.user.name);
+      await ref.read(pushNotificationServiceProvider).showLoginNotification(session.user.name);
+
+      return session;
     });
   }
 
@@ -93,9 +100,14 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     state = const AsyncLoading();
 
     state = await AsyncValue.guard(() async {
-      return _authRepository.googleLogin(
+      final session = await _authRepository.googleLogin(
         idToken: idToken,
       );
+
+      await ref.read(notificationRepositoryProvider).recordLoginNotification(session.user.name);
+      await ref.read(pushNotificationServiceProvider).showLoginNotification(session.user.name);
+
+      return session;
     });
   }
 
@@ -209,6 +221,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     state = const AsyncLoading();
 
     state = await AsyncValue.guard(() async {
+      await ref.read(pushNotificationServiceProvider).unregisterDeviceToken();
       await _authRepository.logout();
       return null;
     });

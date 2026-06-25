@@ -16,6 +16,8 @@ import 'package:uemkasolve_mobile/data/models/transaction_model.dart';
 import 'package:uemkasolve_mobile/data/repositories/dashboard_repository.dart';
 import 'package:uemkasolve_mobile/data/repositories/transaction_repository.dart';
 import 'package:uemkasolve_mobile/features/auth/controllers/auth_controller.dart';
+import 'package:uemkasolve_mobile/features/notifications/controllers/notification_popup_controller.dart';
+import 'package:uemkasolve_mobile/features/notifications/widgets/notification_popup.dart';
 
 // Jangan pakai autoDispose agar filter dashboard tetap tersimpan
 // ketika user pindah ke page lain lalu kembali ke Dashboard.
@@ -1637,7 +1639,7 @@ class _PeriodPickerOption extends StatelessWidget {
   }
 }
 
-class _DashboardHeader extends StatelessWidget {
+class _DashboardHeader extends ConsumerWidget {
   final String title;
   final String subtitle;
   final String userName;
@@ -1651,8 +1653,9 @@ class _DashboardHeader extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final compact = context.isSmallPhone;
+    final unreadCount = ref.watch(notificationPopupControllerProvider).valueOrNull?.unreadCount ?? 0;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1691,7 +1694,10 @@ class _DashboardHeader extends StatelessWidget {
           ),
         ),
         SizedBox(width: compact ? 8 : 10),
-        _NotificationButton(onTap: () {}),
+        _NotificationButton(
+          showDot: unreadCount > 0,
+          onTap: () => showNotificationPopup(context, ref),
+        ),
         SizedBox(width: compact ? 8 : 10),
         UserMenuChip(
           userName: userName,
@@ -1705,8 +1711,12 @@ class _DashboardHeader extends StatelessWidget {
 
 class _NotificationButton extends StatelessWidget {
   final VoidCallback onTap;
+  final bool showDot;
 
-  const _NotificationButton({required this.onTap});
+  const _NotificationButton({
+    required this.onTap,
+    required this.showDot,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1721,10 +1731,28 @@ class _NotificationButton extends StatelessWidget {
         child: SizedBox(
           width: size,
           height: size,
-          child: Icon(
-            Icons.notifications_none_rounded,
-            color: AppColors.blue,
-            size: context.isSmallPhone ? 20 : 22,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Icon(
+                Icons.notifications_none_rounded,
+                color: AppColors.blue,
+                size: context.isSmallPhone ? 20 : 22,
+              ),
+              if (showDot)
+                Positioned(
+                  top: size * 0.24,
+                  right: size * 0.26,
+                  child: Container(
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(
+                      color: AppColors.danger,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

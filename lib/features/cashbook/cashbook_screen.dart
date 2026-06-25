@@ -19,6 +19,8 @@ import 'package:uemkasolve_mobile/data/repositories/transaction_repository.dart'
 import 'package:uemkasolve_mobile/data/repositories/report_repository.dart';
 import 'package:uemkasolve_mobile/features/auth/controllers/auth_controller.dart';
 import 'package:uemkasolve_mobile/features/dashboard/dashboard_screen.dart';
+import 'package:uemkasolve_mobile/features/notifications/controllers/notification_popup_controller.dart';
+import 'package:uemkasolve_mobile/features/notifications/widgets/notification_popup.dart';
 
 final cashbookDataProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
   final repository = ref.read(transactionRepositoryProvider);
@@ -242,7 +244,8 @@ class _CashbookBody extends ConsumerWidget {
 
     final isBendahara = _isBendaharaRole(role);
     final isSekretaris = _isSekretarisRole(role);
-    final canDownloadPdf = !isBendahara;
+    final isOwner = _isOwnerRole(role);
+    final canDownloadPdf = isSekretaris;
 
     final periodVerifiedTransactions = transactions
         .where((transaction) => transaction.status.toLowerCase().trim() == 'verified')
@@ -480,7 +483,23 @@ class _CashbookBody extends ConsumerWidget {
                           ref: ref,
                           transaction: transaction,
                         )
-                    : null,
+                    : isBendahara
+                        ? (transaction) async {
+                            final changed = await context.push<bool>(
+                              '/transactions/create',
+                              extra: {'transaction': transaction},
+                            );
+                            if (changed == true) {
+                              ref.invalidate(cashbookDataProvider);
+                              ref.invalidate(dashboardDataProvider);
+                            }
+                          }
+                        : isOwner
+                            ? (transaction) => _showTransactionDetailDialog(
+                                  context: context,
+                                  transaction: transaction,
+                                )
+                            : null,
                 onTransactionLongPress: isBendahara ? toggleSelection : null,
                 onTransactionSelectionTap: isBendahara ? toggleSelection : null,
               ),
@@ -516,6 +535,33 @@ class _CashbookBody extends ConsumerWidget {
     return role?.toLowerCase().trim() == 'sekretaris';
   }
 
+  bool _isOwnerRole(String? role) {
+    final normalized = role?.toLowerCase().trim();
+    if (normalized == null || normalized.isEmpty) return true;
+    return normalized == 'owner' ||
+        normalized == 'admin' ||
+        normalized == 'pemilik';
+  }
+
+  Future<void> _showTransactionDetailDialog({
+    required BuildContext context,
+    required TransactionModel transaction,
+  }) async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) {
+        return _TransactionAuditDialog(
+          transaction: transaction,
+          canEditStatus: false,
+          showBendaharaNote: transaction.auditNote?.trim().isNotEmpty == true,
+          allowReceiptAction: false,
+          onSave: null,
+        );
+      },
+    );
+  }
+
   Future<void> _showTransactionAuditDialog({
     required BuildContext context,
     required WidgetRef ref,
@@ -527,11 +573,9 @@ class _CashbookBody extends ConsumerWidget {
       builder: (dialogContext) {
         return _TransactionAuditDialog(
           transaction: transaction,
-          onSave: (status) async {
-            final auditNote = status == 'flagged'
-                ? 'Transaksi ditandai untuk diperiksa kembali.'
-                : null;
-
+          canEditStatus: true,
+          showBendaharaNote: true,
+          onSave: (status, auditNote) async {
             await ref.read(transactionRepositoryProvider).updateStatus(
                   transaction.id,
                   status: status,
@@ -3075,7 +3119,7 @@ void _drawText(
   textPainter.paint(canvas, offset);
 }
 
-class _CashbookHeader extends StatelessWidget {
+class _CashbookHeader extends ConsumerWidget {
   final String userName;
   final String? role;
 
@@ -3085,7 +3129,9 @@ class _CashbookHeader extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unreadCount = ref.watch(notificationPopupControllerProvider).valueOrNull?.unreadCount ?? 0;
+
     return Row(
       children: [
         const Expanded(
@@ -3107,9 +3153,9 @@ class _CashbookHeader extends StatelessWidget {
 
         _IconCircleButton(
           icon: Icons.notifications_none_rounded,
-          showDot: true,
+          showDot: unreadCount > 0,
           compact: true,
-          onTap: () {},
+          onTap: () => showNotificationPopup(context, ref),
         ),
 
         const SizedBox(width: 8),
@@ -4038,11 +4084,17 @@ class _StatusPill extends StatelessWidget {
 
 class _TransactionAuditDialog extends ConsumerStatefulWidget {
   final TransactionModel transaction;
-  final Future<void> Function(String status) onSave;
+  final Future<void> Function(String status, String? auditNote)? onSave;
+  final bool canEditStatus;
+  final bool showBendaharaNote;
+  final bool allowReceiptAction;
 
   const _TransactionAuditDialog({
     required this.transaction,
     required this.onSave,
+    this.canEditStatus = true,
+    this.showBendaharaNote = true,
+    this.allowReceiptAction = true,
   });
 
   @override
@@ -4051,6 +4103,7 @@ class _TransactionAuditDialog extends ConsumerStatefulWidget {
 
 class _TransactionAuditDialogState extends ConsumerState<_TransactionAuditDialog> {
   late String _status;
+  late final TextEditingController _bendaharaNoteController;
   bool _isSaving = false;
   bool _isLoadingReceipt = false;
 
@@ -4058,6 +4111,15 @@ class _TransactionAuditDialogState extends ConsumerState<_TransactionAuditDialog
   void initState() {
     super.initState();
     _status = _normalizeStatus(widget.transaction.status);
+    _bendaharaNoteController = TextEditingController(
+      text: widget.transaction.auditNote?.trim() ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _bendaharaNoteController.dispose();
+    super.dispose();
   }
 
   Future<void> _save() async {
@@ -4066,7 +4128,14 @@ class _TransactionAuditDialogState extends ConsumerState<_TransactionAuditDialog
     setState(() => _isSaving = true);
 
     try {
-      await widget.onSave(_status);
+      final save = widget.onSave;
+      if (save == null) {
+        if (!mounted) return;
+        Navigator.of(context).pop();
+        return;
+      }
+
+      await save(_status, _bendaharaNoteController.text.trim());
 
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -4182,9 +4251,15 @@ class _TransactionAuditDialogState extends ConsumerState<_TransactionAuditDialog
     final catatan = transaction.catatan?.trim().isNotEmpty == true
         ? transaction.catatan!.trim()
         : '-';
+    final titlePrefix = widget.canEditStatus ? 'Edit' : 'Detail';
     final title = transaction.isPemasukan
-        ? 'Edit Transaksi Pemasukan'
-        : 'Edit Transaksi Pengeluaran';
+        ? '$titlePrefix Transaksi Pemasukan'
+        : '$titlePrefix Transaksi Pengeluaran';
+    final auditNote = transaction.auditNote?.trim().isNotEmpty == true
+        ? transaction.auditNote!.trim()
+        : '-';
+    final hasReceiptAction = widget.allowReceiptAction &&
+        transaction.receiptPath?.trim().isNotEmpty == true;
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
@@ -4240,7 +4315,7 @@ class _TransactionAuditDialogState extends ConsumerState<_TransactionAuditDialog
                     const _AuditLabel('Catatan'),
                     const SizedBox(height: 8),
                     _AuditReadOnlyField(catatan, minHeight: 92, maxLines: 4),
-                    if (transaction.receiptPath != null && transaction.receiptPath!.isNotEmpty) ...[
+                    if (hasReceiptAction) ...[
                       const SizedBox(height: 14),
                       SizedBox(
                         width: double.infinity,
@@ -4262,78 +4337,153 @@ class _TransactionAuditDialogState extends ConsumerState<_TransactionAuditDialog
                     const SizedBox(height: 16),
                     const _AuditLabel('Status'),
                     const SizedBox(height: 8),
-                    _StatusDropdown(
-                      value: _status,
-                      onChanged: _isSaving
-                          ? null
-                          : (value) {
-                              if (value == null) return;
-                              setState(() => _status = value);
-                            },
-                    ),
+                    if (widget.canEditStatus)
+                      _StatusDropdown(
+                        value: _status,
+                        onChanged: _isSaving
+                            ? null
+                            : (value) {
+                                if (value == null) return;
+                                setState(() => _status = value);
+                              },
+                      )
+                    else
+                      _AuditReadOnlyField(_statusLabel(_status)),
+                    if (widget.showBendaharaNote) ...[
+                      const SizedBox(height: 16),
+                      const _AuditLabel('Catatan untuk Bendahara'),
+                      const SizedBox(height: 8),
+                      if (widget.canEditStatus)
+                        TextField(
+                          controller: _bendaharaNoteController,
+                          enabled: !_isSaving,
+                          maxLines: 4,
+                          minLines: 3,
+                          style: const TextStyle(
+                            color: AppColors.darkText,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            height: 1.45,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'Tambahkan catatan untuk bendahara...',
+                            hintStyle: const TextStyle(
+                              color: AppColors.softText,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            filled: true,
+                            fillColor: Colors.white,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 13,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: const BorderSide(color: AppColors.blue),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: const BorderSide(color: AppColors.blue),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: const BorderSide(color: AppColors.blue, width: 1.4),
+                            ),
+                          ),
+                        )
+                      else
+                        _AuditReadOnlyField(auditNote, minHeight: 76, maxLines: 4),
+                    ],
                   ],
                 ),
               ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 46,
-                      child: OutlinedButton(
-                        onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: AppColors.border),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                        child: const Text(
-                          'Batal',
-                          style: TextStyle(
-                            color: AppColors.darkText,
-                            fontWeight: FontWeight.w800,
+              child: widget.canEditStatus
+                  ? Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 46,
+                            child: OutlinedButton(
+                              onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: AppColors.border),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                              child: const Text(
+                                'Batal',
+                                style: TextStyle(
+                                  color: AppColors.darkText,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: SizedBox(
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: SizedBox(
+                            height: 46,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: AppColors.primaryGradient,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: ElevatedButton(
+                                onPressed: _isSaving ? null : _save,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.transparent,
+                                  disabledBackgroundColor: Colors.transparent,
+                                  shadowColor: Colors.transparent,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                child: _isSaving
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                      )
+                                    : const Text(
+                                        'Simpan Status',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : SizedBox(
                       height: 46,
+                      width: double.infinity,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: AppColors.primaryGradient,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: ElevatedButton(
-                          onPressed: _isSaving ? null : _save,
+                          onPressed: () => Navigator.of(context).pop(),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.transparent,
-                            disabledBackgroundColor: Colors.transparent,
                             shadowColor: Colors.transparent,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
-                          child: _isSaving
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                )
-                              : const Text(
-                                  'Simpan Status',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
+                          child: const Text(
+                            'Tutup',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
             ),
           ],
         ),

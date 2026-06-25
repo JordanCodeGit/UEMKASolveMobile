@@ -32,6 +32,16 @@ class ApiConstants {
   static const String categories = '/categories';
   static String categoryById(int id) => '/categories/$id';
 
+
+
+  // Notifications / FCM
+  static const String deviceToken = '/device-token';
+  static const String notifications = '/notifications';
+  static const String notificationUnreadCount = '/notifications/unread-count';
+  static const String notificationReadAll = '/notifications/read-all';
+  static String notificationMarkRead(int id) => '/notifications/$id/read';
+  static const String flaggedNotifications = '/transactions/flagged-notifications';
+
   // Profile Akun
   static const String profile = '/profile';
   static const String profileUpdate = '/profile/update';

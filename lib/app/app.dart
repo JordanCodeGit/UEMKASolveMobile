@@ -2,14 +2,44 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants/app_colors.dart';
+import '../core/services/push_notification_service.dart';
+import '../data/models/auth_session.dart';
+import '../features/auth/controllers/auth_controller.dart';
 import 'router/app_router.dart';
 
-class UemkasolveApp extends ConsumerWidget {
+class UemkasolveApp extends ConsumerStatefulWidget {
   const UemkasolveApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<UemkasolveApp> createState() => _UemkasolveAppState();
+}
+
+class _UemkasolveAppState extends ConsumerState<UemkasolveApp> {
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_initializePushIfSessionExists);
+  }
+
+  Future<void> _initializePushIfSessionExists() async {
+    final session = ref.read(authControllerProvider).valueOrNull;
+    if (session == null) return;
+
+    await ref.read(pushNotificationServiceProvider).initializeForSession(session);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
+
+    ref.listen<AsyncValue<AuthSession?>>(authControllerProvider, (previous, next) {
+      final previousSession = previous?.valueOrNull;
+      final currentSession = next.valueOrNull;
+
+      if (currentSession != null && previousSession?.accessToken != currentSession.accessToken) {
+        ref.read(pushNotificationServiceProvider).initializeForSession(currentSession);
+      }
+    });
 
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,

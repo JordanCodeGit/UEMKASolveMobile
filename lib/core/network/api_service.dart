@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../constants/api_constants.dart';
 import '../storage/secure_storage_service.dart';
 import 'app_exception.dart';
+import 'network_status_service.dart';
 
 final apiServiceProvider = Provider<ApiService>((ref) {
   return ApiService(
@@ -63,10 +64,19 @@ class ApiService {
     );
   }
 
+  Future<void> _ensureOnline() async {
+    final isOnline = await InternetAccessGuard.isOnline();
+    if (!isOnline) {
+      throw AppException.noInternet();
+    }
+  }
+
   Future<Response<dynamic>> get(
     String path, {
     Map<String, dynamic>? params,
   }) async {
+    await _ensureOnline();
+
     try {
       return await _dio.get(
         path,
@@ -81,6 +91,8 @@ class ApiService {
     String path, {
     Map<String, dynamic>? params,
   }) async {
+    await _ensureOnline();
+
     try {
       final response = await _dio.get<List<int>>(
         path,
@@ -101,6 +113,8 @@ class ApiService {
     Object? body,
     Map<String, dynamic>? params,
   }) async {
+    await _ensureOnline();
+
     try {
       return await _dio.post(
         path,
@@ -117,6 +131,8 @@ class ApiService {
     Object? body,
     Map<String, dynamic>? params,
   }) async {
+    await _ensureOnline();
+
     try {
       return await _dio.put(
         path,
@@ -133,6 +149,8 @@ class ApiService {
     Object? body,
     Map<String, dynamic>? params,
   }) async {
+    await _ensureOnline();
+
     try {
       return await _dio.patch(
         path,
@@ -149,6 +167,8 @@ class ApiService {
     Object? body,
     Map<String, dynamic>? params,
   }) async {
+    await _ensureOnline();
+
     try {
       return await _dio.delete(
         path,
@@ -166,6 +186,8 @@ class ApiService {
     required String savePath,
     Map<String, dynamic>? params,
   }) async {
+    await _ensureOnline();
+
     try {
       return await _dio.download(
         path,
@@ -187,6 +209,8 @@ class ApiService {
     required String fileField,
     Map<String, dynamic>? fields,
   }) async {
+    await _ensureOnline();
+
     try {
       final formData = FormData.fromMap({
         ...?fields,
@@ -203,6 +227,13 @@ class ApiService {
   }
 
   AppException _handleDioError(DioException e) {
+    if (e.type == DioExceptionType.connectionError ||
+        e.type == DioExceptionType.connectionTimeout ||
+        e.type == DioExceptionType.receiveTimeout ||
+        e.type == DioExceptionType.sendTimeout) {
+      return AppException.noInternet();
+    }
+
     final data = e.response?.data;
     final statusCode = e.response?.statusCode;
     final uri = e.requestOptions.uri.toString();
