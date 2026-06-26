@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '/core/constants/app_colors.dart';
 import '/core/widgets/app_popup.dart';
@@ -94,15 +93,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     );
   }
 
-  Future<void> _registerWithGoogle() async {
-    await AppPopup.warning(
-      context,
-      title: 'Daftar dengan Google',
-      message:
-          'Tombol Google sudah disiapkan di tampilan. Integrasi Google mobile perlu endpoint khusus dari backend.',
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isLoading = ref.watch(authControllerProvider).isLoading;
@@ -183,33 +173,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           isOutlined: true,
           onPressed: isLoading ? null : () => context.go('/login'),
         ),
-
-        const SizedBox(height: 24),
-
-        Row(
-          children: [
-            Expanded(child: Divider(color: Colors.grey.shade300)),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                'atau',
-                style: TextStyle(
-                  color: AppColors.softText,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            Expanded(child: Divider(color: Colors.grey.shade300)),
-          ],
-        ),
-
-        const SizedBox(height: 18),
-
-        _GoogleButton(
-          text: 'Daftar dengan Google',
-          onPressed: isLoading ? null : _registerWithGoogle,
-        ),
       ],
     );
   }
@@ -277,57 +240,6 @@ class _AuthTextField extends StatelessWidget {
             color: AppColors.blue,
             width: 1.4,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GoogleButton extends StatelessWidget {
-  final String text;
-  final VoidCallback? onPressed;
-
-  const _GoogleButton({
-    required this.text,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      width: double.infinity,
-      child: OutlinedButton(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          backgroundColor: Colors.white,
-          side: const BorderSide(
-            color: Color(0xFFE5E7EB),
-            width: 1.2,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
-          elevation: 0,
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            SvgPicture.asset(
-              'assets/icons/google.svg',
-              width: 22,
-              height: 22,
-            ),
-            const SizedBox(width: 12),
-            Text(
-              text,
-              style: const TextStyle(
-                color: AppColors.darkText,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
         ),
       ),
     );
